@@ -139,3 +139,19 @@ export function rsuNetDollars(units: number, priceCents: number, taxRateBps: num
   const netCents = (grossCents * (10_000 - taxRateBps)) / 10_000;
   return Math.round(netCents / 100);
 }
+
+const compactFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+
+/**
+ * Labels for an axis's ticks, in one style per axis: in full when every tick is
+ * under 10,000 (`$2,000`), compact otherwise (`$20K`, `$1.5M`).
+ */
+export function formatAxisDollars(ticks: readonly number[]): string[] {
+  const compact = ticks.some((t) => Math.abs(t) >= 10_000);
+  return ticks.map((t) => (compact ? compactFormatter.format(t) : formatDollars(t)));
+}

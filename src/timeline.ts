@@ -32,6 +32,11 @@ export type Milestone = {
   departures: Bucket[];
   /** Cash on hand at the end of this day. */
   cash: number;
+  /**
+   * The part of `cash` that came from vests — valued at today's share price,
+   * so it is the part of the figure that is really an estimate.
+   */
+  vested: number;
   /** Buckets still held after this day, in the user's own row order. */
   pending: Bucket[];
   /** `allocated` is what's still reserved; `unallocated` is what's free. */
@@ -90,6 +95,10 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
       .filter((bucket) => bucket.date <= date)
       .reduce((sum, bucket) => sum + bucket.amount, 0);
 
+    const vested = valued
+      .filter(({ inflow }) => inflow.kind === 'rsu' && inflow.date <= date)
+      .reduce((sum, { value }) => sum + (value ?? 0), 0);
+
     const cash = state.balance + received - spent;
     const pending = state.buckets.filter((bucket) => bucket.date === null || bucket.date > date);
 
@@ -100,6 +109,7 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
       arrivals: valued.filter(({ inflow }) => landedHere(inflow.date)),
       departures: dated.filter((bucket) => landedHere(bucket.date)),
       cash,
+      vested,
       pending,
       derived: derive(cash, pending),
     } satisfies Milestone;

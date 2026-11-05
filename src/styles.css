@@ -532,156 +532,74 @@ input[type='color']::-webkit-color-swatch {
 
 /* ---------- timeline ---------- */
 
-.timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.legend-swatch.unallocated {
+  background: var(--unallocated);
 }
 
-.milestone {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr);
-  gap: 16px;
-  padding-bottom: 30px;
+.legend-swatch.short {
+  background: repeating-linear-gradient(-45deg, var(--critical) 0 1.5px, transparent 1.5px 4px);
+  box-shadow: inset 0 0 0 1px var(--critical);
 }
 
-.milestone:last-child {
-  padding-bottom: 0;
+.legend-swatch.swing {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ink-muted);
 }
 
-.milestone-mark {
-  position: relative;
-  display: flex;
-  justify-content: center;
+/* Legends mirror the mark: a line key for the line. */
+.legend-line,
+.key-line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  flex: none;
 }
 
-/* The connecting rail runs between dots, so the rows read as one sequence. */
-.milestone-mark::before {
-  content: '';
-  position: absolute;
-  top: 16px;
-  bottom: -30px;
-  width: 1px;
-  background: var(--hairline);
+.timeline-block + .timeline-block {
+  margin-top: 28px;
 }
 
-.milestone:last-child .milestone-mark::before {
-  display: none;
-}
-
-.milestone-dot {
-  margin-top: 5px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--axis);
-  /* 2px surface ring so the dot stays legible where it meets the rail. */
-  border: 2px solid var(--surface);
-  box-sizing: content-box;
-}
-
-.milestone-dot.now {
-  background: var(--focus);
-}
-
-.milestone-head {
+.timeline-subhead {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-bottom: 10px;
-}
-
-.milestone-title {
+  gap: 10px;
   font-size: 14px;
   font-weight: 600;
-  margin: 0;
+  margin: 0 0 6px;
 }
 
-.milestone-when {
+.timeline-subhead span {
   font-size: 12px;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
-.event-list {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.event {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  font-size: 13px;
-}
-
-/* The sign carries the direction; the figures stay in ink tokens. */
-.event-amount {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  min-width: 96px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.event.out .event-amount {
+.timeline-headline {
+  font-size: 14px;
   color: var(--ink-secondary);
+  margin: 0 0 12px;
 }
 
-.event-detail {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.milestone-figures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 28px;
-  margin: 12px 0 0;
-}
-
-.figure {
-  display: flex;
-  flex-direction: column;
-}
-
-.figure-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-}
-
-.figure-value {
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.figure-value.over {
+.timeline-headline.over {
   color: var(--critical);
+  font-weight: 500;
 }
 
-.milestone-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 0 0;
-  font-size: 12px;
-  font-weight: 500;
+.timeline-headline-note {
+  color: var(--ink-secondary);
+  font-weight: 400;
+}
+
+.timeline-headline .over,
+.ledger .over {
   color: var(--critical);
 }
 
 .timeline-hint {
   font-size: 13px;
   color: var(--ink-muted);
-  margin: 0 0 16px;
+  margin: 24px 0 0;
 }
 
 .timeline-note {
@@ -692,6 +610,306 @@ input[type='color']::-webkit-color-swatch {
 
 .timeline-note.warn {
   color: var(--ink-secondary);
+}
+
+/* ---------- projection chart ---------- */
+
+.chart {
+  position: relative;
+  margin: 0 0 20px;
+}
+
+.chart-svg {
+  display: block;
+  overflow: visible;
+  /* Vertical swipes still scroll the page on a phone; horizontal ones scrub. */
+  touch-action: pan-y;
+}
+
+.chart-svg:focus {
+  outline: none;
+}
+
+.chart-svg:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.chart-grid {
+  stroke: var(--hairline);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.chart-zero,
+.chart-axis-tick {
+  stroke: var(--axis);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+.chart-tick {
+  font-size: 11px;
+  fill: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tick.strong {
+  fill: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.chart-free {
+  fill: var(--unallocated);
+}
+
+.chart-short {
+  fill: var(--surface);
+  fill-opacity: 0.6;
+}
+
+.chart-hatch {
+  stroke: var(--critical);
+  stroke-width: 2;
+}
+
+.chart-swing {
+  fill: var(--ink);
+  fill-opacity: 0.08;
+}
+
+.chart-swing-edge {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.chart-cash {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-mark path {
+  fill: var(--ink-muted);
+}
+
+.chart-mark.active path {
+  fill: var(--ink);
+}
+
+.chart-cursor line {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+}
+
+.chart-cursor circle {
+  fill: var(--ink);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.chart-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.chart-tip {
+  position: absolute;
+  transform: translateX(12px);
+  width: max-content;
+  max-width: min(320px, 70vw);
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(11, 11, 11, 0.12);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.chart-tip.flip {
+  transform: translateX(calc(-100% - 12px));
+}
+
+.chart-tip-date {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chart-tip-date span {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.chart-tip .event-list {
+  margin-bottom: 8px;
+}
+
+.chart-tip .event-amount {
+  min-width: 0;
+}
+
+.chart-tip-figures {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chart-tip-figures div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Value leads, label follows: here the reader has the series and wants the number. */
+.chart-tip-figures dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-secondary);
+}
+
+.chart-tip-figures dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tip-figures .over dt,
+.chart-tip-figures .over dd {
+  color: var(--critical);
+}
+
+.chart-tip-note {
+  margin: 6px 0 0;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+/* ---------- ledger ---------- */
+
+.ledger td {
+  vertical-align: top;
+}
+
+.ledger-date {
+  white-space: nowrap;
+}
+
+.ledger-day {
+  display: block;
+  font-weight: 600;
+}
+
+.ledger-when {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.ledger-events {
+  min-width: 240px;
+}
+
+.ledger .event-list {
+  margin: 0;
+}
+
+.event-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13px;
+}
+
+/* The sign carries the direction; the figures stay in ink tokens. */
+.event-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 84px;
+  white-space: nowrap;
+}
+
+.event.out .event-amount {
+  color: var(--ink-secondary);
+}
+
+.event-detail {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+/* On a phone the five columns don't fit side by side, and a ledger you have to
+   scroll sideways to read the figures of is no ledger. Each row becomes a card. */
+@media (max-width: 640px) {
+  .ledger thead {
+    display: none;
+  }
+
+  .ledger,
+  .ledger tbody {
+    display: block;
+  }
+
+  .ledger tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .ledger td {
+    padding: 0;
+    border-bottom: none;
+  }
+
+  .ledger-date,
+  .ledger-events {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .ledger-date {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+
+  .ledger td.numeric {
+    text-align: left;
+  }
+
+  .ledger td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-muted);
+  }
 }
 
 /* ---------- inflows ---------- */

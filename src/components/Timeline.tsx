@@ -1,10 +1,13 @@
 import type { Bucket, Quote } from '../types';
-import type { Milestone, Projection, ValuedInflow } from '../timeline';
+import type { Milestone, Projection } from '../timeline';
+import { lowestPoint, lowestWithVestDrop, shortfallRun, VEST_SWING_BPS } from '../chart';
 import { describeDistance, formatDate, type IsoDate } from '../dates';
-import { formatDollars, formatPercentBps, formatPriceCents, formatUnits } from '../money';
+import { formatDollars, formatPercentBps } from '../money';
 import { slotColor } from '../palette';
 import { useColorMode } from '../hooks';
 import { AllocationBar } from './AllocationBar';
+import { EventList } from './EventList';
+import { TimelineChart } from './TimelineChart';
 
 type Props = {
   projection: Projection;
@@ -13,14 +16,15 @@ type Props = {
 };
 
 /**
- * Identity is carried by the swatch+name pairs here and in the bucket table, so
- * a segment is never identified by color alone — which matters most on the
- * timeline, where the same eight hues repeat down thirty rows.
+ * Identity is carried by swatch+name pairs here and in the bucket table, so a
+ * band or segment is never identified by color alone. The chart's own
+ * encodings — the cash line, free cash, a shortfall, the vest range — are keyed
+ * alongside, and only when they appear.
  */
-function Legend({ buckets }: { buckets: readonly Bucket[] }) {
+function Legend({ buckets, chartKeys }: { buckets: readonly Bucket[]; chartKeys: ChartKeys | null }) {
   const mode = useColorMode();
   const funded = buckets.filter((bucket) => bucket.amount > 0);
-  if (funded.length === 0) return null;
+  if (funded.length === 0 && !chartKeys) return null;
 
   return (
     <ul className="legend">
@@ -35,109 +39,155 @@ function Legend({ buckets }: { buckets: readonly Bucket[] }) {
           {bucket.date && <span className="legend-date">→ {formatDate(bucket.date)}</span>}
         </li>
       ))}
+      <li>
+        <span className="legend-swatch unallocated" aria-hidden="true" />
+        Unallocated
+      </li>
+      {chartKeys && (
+        <>
+          <li>
+            <span className="legend-line" aria-hidden="true" />
+            Cash on hand
+          </li>
+          {chartKeys.shortfall && (
+            <li>
+              <span className="legend-swatch short" aria-hidden="true" />
+              Not covered
+            </li>
+          )}
+          {chartKeys.vests && (
+            <li>
+              <span className="legend-swatch swing" aria-hidden="true" />
+              Vests ±{formatPercentBps(VEST_SWING_BPS)}
+            </li>
+          )}
+        </>
+      )}
     </ul>
   );
 }
 
-function arrivalDetail({ inflow }: ValuedInflow, quotes: Record<string, Quote>): string | null {
-  if (inflow.kind !== 'rsu') return null;
-  const quote = quotes[inflow.ticker];
-  const price = quote ? formatPriceCents(quote.priceCents) : 'no price yet';
-  return `${formatUnits(inflow.units)} ${inflow.ticker} @ ${price} · ${formatPercentBps(inflow.taxRateBps)} withheld`;
-}
+type ChartKeys = { shortfall: boolean; vests: boolean };
 
-function MilestoneRow({ milestone, today, quotes }: { milestone: Milestone; today: IsoDate; quotes: Record<string, Quote> }) {
-  const { derived, cash, pending, isToday, date, arrivals, departures } = milestone;
+/** The one sentence the chart is there to support: how low does it get, and when? */
+function Headline({ milestones }: { milestones: readonly Milestone[] }) {
+  const low = lowestPoint(milestones);
+  const { unallocated, isOverAllocated } = low.derived;
+  const when = low.isToday ? 'today' : formatDate(low.date);
+
+  let text: string;
+  if (isOverAllocated) {
+    const run = shortfallRun(milestones, low);
+    const from = milestones[0]!.date === run.from ? 'today' : formatDate(run.from);
+    const until = run.until ? `until ${formatDate(run.until)}` : 'for the rest of the plan';
+    text = `Short by up to ${formatDollars(Math.abs(unallocated))} (${when}). Reservations outrun cash from ${from} ${until}.`;
+  } else if (low.isToday) {
+    text = `Unallocated never drops below today's ${formatDollars(unallocated)}.`;
+  } else {
+    text = `Unallocated bottoms out at ${formatDollars(unallocated)} on ${when}.`;
+  }
+
+  const hasVests = milestones.some((m) => m.vested > 0);
+  const withDrop = hasVests ? lowestWithVestDrop(milestones) : unallocated;
 
   return (
-    <li className="milestone">
-      <div className="milestone-mark" aria-hidden="true">
-        <span className={isToday ? 'milestone-dot now' : 'milestone-dot'} />
-      </div>
+    <p className={isOverAllocated ? 'timeline-headline over' : 'timeline-headline'}>
+      {isOverAllocated && <span aria-hidden="true">⚠ </span>}
+      {text}
+      {withDrop !== unallocated && (
+        <span className="timeline-headline-note">
+          {' '}
+          If vesting shares are worth {formatPercentBps(VEST_SWING_BPS)} less, the low is{' '}
+          <span className={withDrop < 0 ? 'over' : undefined}>{formatDollars(withDrop)}</span>.
+        </span>
+      )}
+    </p>
+  );
+}
 
-      <div className="milestone-body">
-        <div className="milestone-head">
-          <h3 className="milestone-title">{isToday ? 'Today' : formatDate(date)}</h3>
-          <span className="milestone-when">{isToday ? formatDate(date) : describeDistance(today, date)}</span>
-        </div>
-
-        {(arrivals.length > 0 || departures.length > 0) && (
-          <ul className="event-list">
-            {arrivals.map(({ inflow, value }) => {
-              const detail = arrivalDetail({ inflow, value }, quotes);
-              return (
-                <li key={inflow.id} className="event in">
-                  <span className="event-amount">{value === null ? '+ ?' : `+ ${formatDollars(value)}`}</span>
-                  <span className="event-name">{inflow.name.trim() || 'Unnamed deposit'}</span>
-                  {detail && <span className="event-detail">{detail}</span>}
-                </li>
-              );
-            })}
-            {departures.map((bucket) => (
-              <li key={bucket.id} className="event out">
-                <span className="event-amount">− {formatDollars(bucket.amount)}</span>
-                <span className="event-name">{bucket.name.trim() || 'Untitled'}</span>
-                {bucket.note.trim() && <span className="event-detail">{bucket.note.trim()}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <AllocationBar
-          balance={cash}
-          buckets={pending}
-          derived={derived}
-          variant={isToday ? 'full' : 'compact'}
-          emptyMessage={isToday ? 'Enter a balance or add a bucket to see the split.' : undefined}
-        />
-
-        <p className="milestone-figures">
-          <span className="figure">
-            <span className="figure-label">On hand</span>
-            <span className={cash < 0 ? 'figure-value over' : 'figure-value'}>{formatDollars(cash)}</span>
-          </span>
-          <span className="figure">
-            <span className="figure-label">Reserved</span>
-            <span className="figure-value">{formatDollars(derived.allocated)}</span>
-          </span>
-          <span className="figure">
-            <span className="figure-label">Unallocated</span>
-            <span className={derived.isOverAllocated ? 'figure-value over' : 'figure-value'}>
-              {formatDollars(derived.unallocated)}
-            </span>
-          </span>
-        </p>
-
-        {derived.isOverAllocated && (
-          <p className="milestone-warning">
-            <span aria-hidden="true">⚠</span>
-            Short by {formatDollars(Math.abs(derived.unallocated))} against what's still reserved.
-          </p>
-        )}
-      </div>
-    </li>
+/** The table view: every figure the chart draws, one row per date. */
+function Ledger({ milestones, today, quotes }: { milestones: readonly Milestone[]; today: IsoDate; quotes: Record<string, Quote> }) {
+  return (
+    <div className="table-wrap">
+      <table className="ledger">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Money in / out</th>
+            <th className="right">On hand</th>
+            <th className="right">Reserved</th>
+            <th className="right">Unallocated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {milestones.map((m) => (
+            <tr key={m.key}>
+              <td className="ledger-date">
+                <span className="ledger-day">{m.isToday ? 'Today' : formatDate(m.date)}</span>
+                <span className="ledger-when">{m.isToday ? formatDate(m.date) : describeDistance(today, m.date)}</span>
+              </td>
+              <td className="ledger-events">
+                {m.arrivals.length + m.departures.length > 0 ? (
+                  <EventList arrivals={m.arrivals} departures={m.departures} quotes={quotes} />
+                ) : (
+                  <span className="muted">Starting point</span>
+                )}
+              </td>
+              <td className={m.cash < 0 ? 'numeric over' : 'numeric'} data-label="On hand">{formatDollars(m.cash)}</td>
+              <td className="numeric" data-label="Reserved">{formatDollars(m.derived.allocated)}</td>
+              <td className={m.derived.isOverAllocated ? 'numeric over' : 'numeric'} data-label="Unallocated">
+                {m.derived.isOverAllocated && <span aria-label="Short: ">⚠ </span>}
+                {formatDollars(m.derived.unallocated)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 export function Timeline({ projection, today, quotes }: Props) {
   const { milestones, unpricedTickers, backdatedCount } = projection;
-  const buckets = milestones[0]?.pending ?? [];
+  const now = milestones[0]!;
+  const ahead = milestones.length > 1;
 
   return (
     <div>
-      <Legend buckets={buckets} />
+      <Legend
+        buckets={now.pending}
+        chartKeys={
+          ahead
+            ? { shortfall: milestones.some((m) => m.derived.isOverAllocated), vests: milestones.some((m) => m.vested > 0) }
+            : null
+        }
+      />
 
-      {milestones.length === 1 && (
+      <div className="timeline-block">
+        <h3 className="timeline-subhead">
+          Today <span>{formatDate(now.date)}</span>
+        </h3>
+        <AllocationBar
+          balance={now.cash}
+          buckets={now.pending}
+          derived={now.derived}
+          emptyMessage="Enter a balance or add a bucket to see the split."
+        />
+      </div>
+
+      {ahead ? (
+        <div className="timeline-block">
+          <h3 className="timeline-subhead">Ahead</h3>
+          <Headline milestones={milestones} />
+          <TimelineChart projection={projection} today={today} quotes={quotes} />
+          <Ledger milestones={milestones} today={today} quotes={quotes} />
+        </div>
+      ) : (
         <p className="timeline-hint">
-          Give a deposit or a bucket a date and it appears here as its own snapshot.
+          Give a deposit or a bucket a date and the projection appears here: cash on hand over time,
+          with each reservation held until the day it's spent.
         </p>
       )}
-
-      <ol className="timeline">
-        {milestones.map((milestone) => (
-          <MilestoneRow key={milestone.key} milestone={milestone} today={today} quotes={quotes} />
-        ))}
-      </ol>
 
       {unpricedTickers.length > 0 && (
         <p className="timeline-note warn">

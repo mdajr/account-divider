@@ -19,23 +19,38 @@ come in and go out.
 
 ## Planning forward
 
-Give money a date and the **Timeline** grows a snapshot for that day — the same bar chart, drawn
-against the cash you'd have on hand then. Snapshots run top to bottom, starting from Today.
+Give money a date and the **Timeline** grows a projection: one chart of cash on hand over real
+calendar time, with today's split bar kept above it.
+
+- **The line** is cash on hand. It moves in steps, because money moves on particular days: up at a
+  deposit or vest, down at a spend.
+- **The colored bands** under it are what's still reserved, one per bucket. An open-ended reserve
+  runs the full width; a dated bucket's band ends on its spend date, and the line drops by the same
+  amount on the same day. The next thing to be spent is always stacked on top, so paying it out
+  never moves the bands below.
+- **The gray** between the line and the bands is unallocated. Where the line falls into the bands,
+  the reservations it can't cover are **hatched red**.
+- **The dotted range** around the line after a vest shows the cash if the shares are worth 20% less
+  or more — a vest is valued at today's price, so that part of the line is an estimate.
+- A sentence above the chart gives the answer it is drawn for: how low unallocated gets, and when
+  (or how short you are, and for how long).
+- Hover, tap or arrow-key through the chart for each date's events and figures. The table below it
+  lists every date the chart draws, so nothing is only in a tooltip.
 
 - **Spend dates on buckets.** A bucket with a date is reserved right up to that day and then gone,
   along with the cash: put the bathroom renovation on 18 Jan 2027 and the 19th shows what's left.
-  A bucket with **no** date is an open-ended reserve — an emergency fund is held in every snapshot,
+  A bucket with **no** date is an open-ended reserve — an emergency fund is held on every date,
   forever, because it never actually gets spent.
 - **Cash deposits.** A known sum on a known day: a security deposit refund, a tax refund, a bonus.
 - **RSU vests.** Ticker, units and the withholding rate, and the vest is valued at the latest share
   price less tax — so the number moves with the stock instead of being frozen at whatever you typed.
 
-Each snapshot reports three figures: **on hand** (balance, plus everything deposited by that date,
+Each date reports three figures: **on hand** (balance, plus everything deposited by that date,
 minus everything spent by it), **reserved** (undated buckets plus dated ones not yet paid), and
 **unallocated** (what's left over). Unallocated goes red when reservations outrun the cash, exactly
 as it does for today.
 
-Anything dated on or before today is treated as already settled and folded into the Today row,
+Anything dated on or before today is treated as already settled and folded into Today,
 since that money is presumably already in the balance you typed.
 
 ### Share prices

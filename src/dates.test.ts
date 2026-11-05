@@ -78,3 +78,17 @@ describe('describeDistance', () => {
     expect(describeDistance('2026-09-17', '2020-01-01')).toBe('now');
   });
 });
+
+describe('daysBetween and monthStarts', () => {
+  it('counts calendar days across month and year ends', async () => {
+    const { daysBetween } = await import('./dates');
+    expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
+    expect(daysBetween('2027-03-01', '2027-02-01')).toBe(-28);
+  });
+
+  it('lists the first of each month after the start, aligned to the step', async () => {
+    const { monthStarts } = await import('./dates');
+    expect(monthStarts('2026-11-01', '2027-02-01', 1)).toEqual(['2026-12-01', '2027-01-01', '2027-02-01']);
+    expect(monthStarts('2026-09-17', '2027-12-31', 6)).toEqual(['2027-01-01', '2027-07-01']);
+  });
+});

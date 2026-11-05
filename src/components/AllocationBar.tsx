@@ -78,17 +78,11 @@ type Props = {
   /** The buckets still held at this point in time. */
   buckets: readonly Bucket[];
   derived: Derived;
-  /**
-   * `full` carries the marker rail and caption and anchors the view; `compact`
-   * is the repeat used down the timeline, where a rail on every row would be
-   * thirty copies of the same annotation.
-   */
-  variant?: 'full' | 'compact';
   /** Shown when there is nothing to draw. Omit to render nothing at all. */
   emptyMessage?: string;
 };
 
-export function AllocationBar({ balance, buckets, derived, variant = 'full', emptyMessage }: Props) {
+export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props) {
   const mode = useColorMode();
   const trackRef = useRef<HTMLDivElement>(null);
   const trackWidth = useElementWidth(trackRef);
@@ -146,20 +140,18 @@ export function AllocationBar({ balance, buckets, derived, variant = 'full', emp
 
   return (
     <div className="bar-block">
-      {variant === 'full' && (
-        <div className="marker-rail">
-          {markersCoincide ? (
-            <Marker percent={allocatedPercent} text={`${formatDollars(allocated)} — fully allocated`} />
-          ) : (
-            <>
-              <Marker percent={allocatedPercent} text={allocatedLabel} critical={isOverAllocated} />
-              {isOverAllocated && (
-                <Marker percent={balancePercent} text={balanceLabel} raised={markersClose} />
-              )}
-            </>
-          )}
-        </div>
-      )}
+      <div className="marker-rail">
+        {markersCoincide ? (
+          <Marker percent={allocatedPercent} text={`${formatDollars(allocated)} — fully allocated`} />
+        ) : (
+          <>
+            <Marker percent={allocatedPercent} text={allocatedLabel} critical={isOverAllocated} />
+            {isOverAllocated && (
+              <Marker percent={balancePercent} text={balanceLabel} raised={markersClose} />
+            )}
+          </>
+        )}
+      </div>
 
       <div className="bar-track" ref={trackRef}>
         {segments.map((segment) => {
@@ -189,21 +181,13 @@ export function AllocationBar({ balance, buckets, derived, variant = 'full', emp
           );
         })}
 
-        {/* Marker stems continue through the bar so each reads as one line. The
-            over-allocation lines stay on compact rows: that's the one thing a
-            glance down the timeline has to catch. */}
-        {markersCoincide ? (
-          variant === 'full' && <span className="bar-overlay" style={{ left: `${allocatedPercent}%` }} />
-        ) : (
-          <>
-            {(variant === 'full' || isOverAllocated) && (
-              <span
-                className={isOverAllocated ? 'bar-overlay critical' : 'bar-overlay'}
-                style={{ left: `${allocatedPercent}%` }}
-              />
-            )}
-            {isOverAllocated && <span className="bar-overlay" style={{ left: `${balancePercent}%` }} />}
-          </>
+        {/* Marker stems continue through the bar so each reads as one line. */}
+        <span
+          className={isOverAllocated && !markersCoincide ? 'bar-overlay critical' : 'bar-overlay'}
+          style={{ left: `${allocatedPercent}%` }}
+        />
+        {isOverAllocated && !markersCoincide && (
+          <span className="bar-overlay" style={{ left: `${balancePercent}%` }} />
         )}
       </div>
     </div>

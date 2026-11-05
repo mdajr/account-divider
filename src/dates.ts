@@ -88,3 +88,34 @@ export function describeDistance(from: IsoDate, to: IsoDate): string {
   const days = Math.round((utc(to) - utc(from)) / 86_400_000);
   return `in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
+
+/** Whole days from `from` to `to`. Negative when `to` is earlier. */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/** `2027-01-18` → `Jan` — an axis tick, where the year is shown only when it changes. */
+export function formatMonthShort(iso: IsoDate): string {
+  return monthName(iso);
+}
+
+/**
+ * First-of-month dates strictly after `from` and on or before `to`, keeping
+ * only months that are a multiple of `step` (1, 2, 3, 6 or 12), so ticks land
+ * on Jan/Apr/Jul/Oct rather than wherever the range happens to start.
+ */
+export function monthStarts(from: IsoDate, to: IsoDate, step: number): IsoDate[] {
+  const out: IsoDate[] = [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7)); // 1-12; the next first-of-month is month + 1
+  for (;;) {
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`;
+    if (iso > to) return out;
+    if ((month - 1) % step === 0) out.push(iso);
+  }
+}
