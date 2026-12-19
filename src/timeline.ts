@@ -1,17 +1,22 @@
-import type { AppState, Bucket, Inflow, Quote } from './types';
+import type { AppState, Bucket, Holding, Inflow, Quote } from './types';
 import type { IsoDate } from './dates';
-import { derive, type Derived } from './state';
+import { derive, tickersIn, type Derived } from './state';
 import { rsuNetDollars } from './money';
 
 /**
- * Projects cash on hand forward through a set of dated events.
+ * Projects what you have forward through a set of dated events.
+ *
+ * Two pots, because they behave differently: cash, and shares that have to be
+ * sold first. Vests land in the shares pot; buckets are paid out of cash.
  *
  * The model is the app's existing one, run once per future date:
  *
- *   cash on hand   = today's balance + everything deposited on or before D
- *                                    − every dated bucket spent on or before D
+ *   cash           = today's cash + everything deposited on or before D
+ *                                 − every dated bucket spent on or before D
+ *   shares         = shares owned + every vest on or before D, at today's price
+ *   on hand        = cash + shares
  *   still reserved = undated buckets + dated buckets whose date is after D
- *   free           = cash on hand − still reserved
+ *   free           = on hand − still reserved
  *
  * So a bucket is reserved right up to its spend date and then disappears — the
  * money left with it. An undated bucket is an open-ended reserve and is held in
@@ -30,13 +35,12 @@ export type Milestone = {
   arrivals: ValuedInflow[];
   /** Buckets spent on this date. On the Today row, anything back-dated. */
   departures: Bucket[];
-  /** Cash on hand at the end of this day. */
+  /** Cash plus shares at the end of this day. */
+  onHand: number;
+  /** Cash alone. Negative means shares have to be sold to pay for something. */
   cash: number;
-  /**
-   * The part of `cash` that came from vests — valued at today's share price,
-   * so it is the part of the figure that is really an estimate.
-   */
-  vested: number;
+  /** Shares at today's price, so the part of `onHand` that is an estimate. */
+  shares: number;
   /** Buckets still held after this day, in the user's own row order. */
   pending: Bucket[];
   /** `allocated` is what's still reserved; `unallocated` is what's free. */
@@ -45,10 +49,8 @@ export type Milestone = {
 
 export type Projection = {
   milestones: Milestone[];
-  /** Tickers referenced by a vest but with no price yet — counted as $0. */
+  /** Tickers held or vesting but with no price yet — counted as $0. */
   unpricedTickers: string[];
-  /** Dated entries at or before today, folded into the Today row. */
-  backdatedCount: number;
 };
 
 /** Post-tax dollars for an inflow, or null when the price is still unknown. */
@@ -59,12 +61,10 @@ export function valueInflow(inflow: Inflow, quotes: Record<string, Quote>): numb
   return rsuNetDollars(inflow.units, quote.priceCents, inflow.taxRateBps);
 }
 
-/** Gross (pre-tax) dollars for a vest, for the row's own breakdown. */
-export function grossInflow(inflow: Inflow, quotes: Record<string, Quote>): number | null {
-  if (inflow.kind === 'cash') return inflow.amount;
-  const quote = quotes[inflow.ticker];
-  if (!quote) return null;
-  return rsuNetDollars(inflow.units, quote.priceCents, 0);
+/** Market value of shares already owned, or null with no price. */
+export function valueHolding(holding: Holding, quotes: Record<string, Quote>): number | null {
+  const quote = quotes[holding.ticker];
+  return quote ? rsuNetDollars(holding.units, quote.priceCents, 0) : null;
 }
 
 export function projectTimeline(state: AppState, today: IsoDate): Projection {
@@ -74,6 +74,8 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
   }));
 
   const dated = state.buckets.filter((b): b is Bucket & { date: IsoDate } => b.date !== null);
+
+  const held = state.holdings.reduce((sum, h) => sum + (valueHolding(h, state.quotes) ?? 0), 0);
 
   // Every future date that changes the picture, plus today as the baseline.
   const futureDates = new Set<IsoDate>();
@@ -89,7 +91,7 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
     const landedHere = (eventDate: IsoDate) => (isToday ? eventDate <= date : eventDate === date);
 
     const received = valued
-      .filter(({ inflow }) => inflow.date <= date)
+      .filter(({ inflow }) => inflow.kind === 'cash' && inflow.date <= date)
       .reduce((sum, { value }) => sum + (value ?? 0), 0);
     const spent = dated
       .filter((bucket) => bucket.date <= date)
@@ -100,6 +102,8 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
       .reduce((sum, { value }) => sum + (value ?? 0), 0);
 
     const cash = state.balance + received - spent;
+    const shares = held + vested;
+    const onHand = cash + shares;
     const pending = state.buckets.filter((bucket) => bucket.date === null || bucket.date > date);
 
     return {
@@ -108,24 +112,15 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
       isToday,
       arrivals: valued.filter(({ inflow }) => landedHere(inflow.date)),
       departures: dated.filter((bucket) => landedHere(bucket.date)),
+      onHand,
       cash,
-      vested,
+      shares,
       pending,
-      derived: derive(cash, pending),
+      derived: derive(onHand, pending),
     } satisfies Milestone;
   });
 
-  const unpricedTickers = [
-    ...new Set(
-      valued
-        .filter(({ inflow, value }) => inflow.kind === 'rsu' && value === null)
-        .map(({ inflow }) => (inflow.kind === 'rsu' ? inflow.ticker : '')),
-    ),
-  ].filter((ticker) => ticker !== '');
+  const unpricedTickers = tickersIn(state.inflows, state.holdings).filter((t) => !state.quotes[t]);
 
-  const backdatedCount =
-    valued.filter(({ inflow }) => inflow.date <= today).length +
-    dated.filter((bucket) => bucket.date <= today).length;
-
-  return { milestones, unpricedTickers, backdatedCount };
+  return { milestones, unpricedTickers };
 }

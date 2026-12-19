@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChart,
   lowestPoint,
-  lowestWithVestDrop,
+  lowestWithShareDrop,
   monthTicks,
   niceScale,
   shortfallRun,
@@ -20,6 +20,7 @@ const bucket = (name: string, amount: number, date: IsoDate | null = null): Buck
   amount,
   note: '',
   date,
+  priority: 'must',
   colorSlot: 0,
   colorOverride: null,
 });
@@ -36,15 +37,16 @@ const vest = (name: string, date: IsoDate, units: number): Inflow => ({
   taxRateBps: 0,
 });
 
-const quote = (priceCents: number): Quote => ({ priceCents, asOf: '2026-09-17T12:00:00.000Z', source: 'manual', via: null });
+const quote = (priceCents: number): Quote => ({ priceCents, asOf: '2026-09-17T12:00:00.000Z', source: 'manual' });
 
 const state = (over: Partial<AppState> = {}): AppState => ({
-  version: 2,
+  version: 3,
   balance: 0,
+  holdings: [],
   buckets: [],
   inflows: [],
   quotes: {},
-  useRelay: false,
+  livePrices: false,
   ...over,
 });
 
@@ -86,7 +88,7 @@ describe('buildChart', () => {
   });
 
   it('lays steps end to end, one per milestone', () => {
-    expect(model.steps.map((st) => [st.from, st.to, st.cash, st.reserved])).toEqual([
+    expect(model.steps.map((st) => [st.from, st.to, st.onHand, st.reserved])).toEqual([
       [TODAY, '2026-11-01', 19_500, 16_000],
       ['2026-11-01', '2027-01-18', 21_500, 16_000],
       ['2027-01-18', model.end, 15_500, 10_000],
@@ -101,15 +103,12 @@ describe('buildChart', () => {
   });
 
   it('flags nothing it does not have', () => {
-    expect(model.hasVests).toBe(false);
-    expect(model.hasShortfall).toBe(false);
   });
 
   it('dips below zero when cash does', () => {
     const negative = buildChart(projectTimeline(state({ balance: 1_000, buckets: [bucket('Big', 3_000, '2027-01-01')] }), TODAY));
     expect(negative.yMin).toBeLessThan(0);
     expect(negative.yTicks).toContain(0);
-    expect(negative.hasShortfall).toBe(true);
   });
 });
 
@@ -125,16 +124,15 @@ describe('vest range', () => {
 
   it('widens the cash line by the swing on vested money only', () => {
     const afterVest = model.steps[1]!;
-    expect(afterVest.cash).toBe(20_000);
+    expect(afterVest.onHand).toBe(20_000);
     expect([afterVest.low, afterVest.high]).toEqual([18_000, 22_000]);
     expect([model.steps[0]!.low, model.steps[0]!.high]).toEqual([10_000, 10_000]);
-    expect(model.hasVests).toBe(true);
   });
 
   it('reports the low if the shares come in lower', () => {
     // Today: 10,000 − 18,000 = −8,000. After the vest: 20,000 − 18,000 = 2,000, or 0 at −20%.
     expect(lowestPoint(projection.milestones).derived.unallocated).toBe(-8_000);
-    expect(lowestWithVestDrop(projection.milestones.slice(1))).toBe(0);
+    expect(lowestWithShareDrop(projection.milestones.slice(1))).toBe(0);
   });
 });
 

@@ -1,24 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppState, Bucket, CashInflow, RsuInflow } from './types';
+import type { AppState, Bucket, CashInflow, Holding, Priority, RsuInflow } from './types';
 import type { IsoDate } from './dates';
 import { todayIso } from './dates';
 import { load, save } from './storage';
-import { createBucket, createCashInflow, createRsuInflow, moveBucket, tickersIn } from './state';
+import {
+  addShares,
+  createBucket,
+  createCashInflow,
+  createHolding,
+  createRsuInflow,
+  moveBucket,
+  tickersIn,
+} from './state';
+import { formatDollars } from './money';
+import { fundBuckets, sellToCover } from './plan';
 import { projectTimeline } from './timeline';
-import { probe, refreshQuotes } from './quotes';
+import { refreshQuotes } from './quotes';
 import { AmountInput } from './components/AmountInput';
 import { BucketTable } from './components/BucketTable';
 import { DataTransfer } from './components/DataTransfer';
-import { InflowTable, type PriceStatus, type ProbeResults } from './components/InflowTable';
+import { CashSection, RsuSection } from './components/InflowTable';
+import { Section } from './components/Section';
+import { BucketToCheck, DepositToCheck, VestToCheck } from './components/Settle';
+import { Prices, SharesTable } from './components/Shares';
 import { Summary } from './components/Summary';
 import { Timeline } from './components/Timeline';
+import { Verdict } from './components/Verdict';
+
+const sum = (amounts: readonly number[]) => amounts.reduce((total, n) => total + n, 0);
 
 export function App() {
   const [state, setState] = useState<AppState>(load);
   const [refreshing, setRefreshing] = useState(false);
-  const [priceStatus, setPriceStatus] = useState<PriceStatus>(null);
-  const [probing, setProbing] = useState(false);
-  const [probeResults, setProbeResults] = useState<ProbeResults>(null);
+  const [failedTickers, setFailedTickers] = useState<string[]>([]);
+  const [mustOnly, setMustOnly] = useState(false);
 
   // Read once per mount. A session left open across midnight keeps yesterday's
   // baseline until reload, which is harmless — every figure is a projection.
@@ -29,8 +44,37 @@ export function App() {
   }, [state]);
 
   const projection = useMemo(() => projectTimeline(state, today), [state, today]);
-  const todayMilestone = projection.milestones[0]!;
-  const tickers = useMemo(() => tickersIn(state.inflows), [state.inflows]);
+  const now = projection.milestones[0]!;
+  const tickers = useMemo(() => tickersIn(state.inflows, state.holdings), [state.inflows, state.holdings]);
+  const funding = useMemo(() => fundBuckets(projection.milestones, state.buckets), [projection, state.buckets]);
+  // Only sell for what the plan can actually do: a nice-to-have that has to wait
+  // shouldn't have you selling stock for it.
+  const sell = useMemo(() => {
+    const buckets = state.buckets.filter(
+      (b) => b.priority === 'must' || (funding.get(b.id)?.kind ?? 'covered') === 'covered',
+    );
+    return sellToCover(projectTimeline({ ...state, buckets }, today).milestones);
+  }, [funding, state, today]);
+
+  const shownProjection = useMemo(
+    () =>
+      mustOnly
+        ? projectTimeline({ ...state, buckets: state.buckets.filter((b) => b.priority === 'must') }, today)
+        : projection,
+    [mustOnly, projection, state, today],
+  );
+
+  // Once a date passes, the entry leaves its list and asks to be settled.
+  const isPast = (entry: { date: IsoDate | null }) => entry.date !== null && entry.date <= today;
+  const deposits = state.inflows.filter((i): i is CashInflow => i.kind === 'cash');
+  const vests = state.inflows.filter((i): i is RsuInflow => i.kind === 'rsu');
+  const pastDeposits = deposits.filter(isPast);
+  const pastVests = vests.filter(isPast);
+  const pastBuckets = state.buckets.filter((b): b is Bucket & { date: IsoDate } => isPast(b));
+  const openBuckets = state.buckets.filter((b) => !isPast(b));
+  const total = (priority: Priority) =>
+    sum(openBuckets.filter((b) => b.priority === priority).map((b) => b.amount));
+  const expected = projection.milestones.slice(1).flatMap((m) => m.arrivals);
 
   /* ---------- balance & buckets ---------- */
 
@@ -45,10 +89,10 @@ export function App() {
     }));
   }, []);
 
-  const addBucket = useCallback((name: string, amount: number, date: IsoDate | null) => {
+  const addBucket = useCallback((name: string, amount: number, date: IsoDate | null, priority: Priority) => {
     setState((current) => ({
       ...current,
-      buckets: [...current.buckets, createBucket(current.buckets, name, amount, date)],
+      buckets: [...current.buckets, createBucket(current.buckets, name, amount, date, priority)],
     }));
   }, []);
 
@@ -59,8 +103,8 @@ export function App() {
     }));
   }, []);
 
-  const reorderBucket = useCallback((index: number, delta: number) => {
-    setState((current) => ({ ...current, buckets: moveBucket(current.buckets, index, delta) }));
+  const reorderBucket = useCallback((id: string, delta: -1 | 1) => {
+    setState((current) => ({ ...current, buckets: moveBucket(current.buckets, id, delta) }));
   }, []);
 
   /* ---------- prices ---------- */
@@ -72,57 +116,24 @@ export function App() {
     quotesRef.current = state.quotes;
   }, [state.quotes]);
 
-  // Every outbound request in the app funnels through here, so the relay
-  // setting is enforced in exactly one place.
-  const relayRef = useRef(state.useRelay);
+  // Every outbound request in the app funnels through here, so the opt-out is
+  // enforced in exactly one place.
+  const liveRef = useRef(state.livePrices);
   useEffect(() => {
-    relayRef.current = state.useRelay;
-  }, [state.useRelay]);
+    liveRef.current = state.livePrices;
+  }, [state.livePrices]);
 
-  const runRefresh = useCallback(
-    async (wanted: readonly string[], force: boolean) => {
-      if (wanted.length === 0 || !relayRef.current) return;
-      setRefreshing(true);
-      try {
-        const outcome = await refreshQuotes(wanted, quotesRef.current, today, { force });
-        if (outcome.updated.length > 0) {
-          setState((current) => ({ ...current, quotes: { ...current.quotes, ...outcome.quotes } }));
-        }
-        const parts: string[] = [];
-        if (outcome.updated.length > 0) parts.push(`Updated ${outcome.updated.join(', ')}.`);
-        if (outcome.skipped.length > 0) parts.push(`${outcome.skipped.join(', ')} already current.`);
-        if (outcome.failed.length > 0) {
-          parts.push(
-            `Couldn't update ${outcome.failed.map((f) => `${f.ticker} — ${f.error}`).join('; ')}. ` +
-              'Run "Test sources" below to see what each one did, or type a price in.',
-          );
-        }
-        setPriceStatus({
-          kind: outcome.failed.length > 0 && outcome.updated.length === 0 ? 'error' : 'ok',
-          message: parts.join(' '),
-        });
-      } finally {
-        setRefreshing(false);
-      }
-    },
-    [today],
-  );
-
-  // Which source works from a given browser is not something this code can know,
-  // so the page asks all of them and shows the answers.
-  const runProbe = useCallback(
-    async (ticker: string) => {
-      if (!relayRef.current) return;
-      setProbing(true);
-      setProbeResults(null);
-      try {
-        setProbeResults({ ticker, rows: await probe(ticker, today) });
-      } finally {
-        setProbing(false);
-      }
-    },
-    [today],
-  );
+  const runRefresh = useCallback(async (wanted: readonly string[], force: boolean) => {
+    if (wanted.length === 0 || !liveRef.current) return;
+    setRefreshing(true);
+    try {
+      const outcome = await refreshQuotes(wanted, quotesRef.current, { force });
+      setState((current) => ({ ...current, quotes: { ...current.quotes, ...outcome.quotes } }));
+      setFailedTickers(outcome.failed);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   // Refresh what's already saved, once, when the app opens — the whole point of
   // a live price is that it is different every time you look. The ref guards
@@ -131,15 +142,14 @@ export function App() {
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
-    void runRefresh(tickersIn(state.inflows), false);
+    void runRefresh(tickersIn(state.inflows, state.holdings), false);
     // Mount only: `state` here is deliberately the state loaded from storage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runRefresh]);
 
-  const setUseRelay = useCallback((useRelay: boolean) => {
-    setState((current) => ({ ...current, useRelay }));
-    setPriceStatus(null);
-    setProbeResults(null);
+  const setLivePrices = useCallback((livePrices: boolean) => {
+    setState((current) => ({ ...current, livePrices }));
+    setFailedTickers([]);
   }, []);
 
   const setPrice = useCallback((ticker: string, priceCents: number) => {
@@ -148,10 +158,10 @@ export function App() {
       // Clearing the field drops the price rather than pinning it at $0, which
       // would silently value the vest at nothing.
       if (priceCents <= 0) delete quotes[ticker];
-      else quotes[ticker] = { priceCents, asOf: new Date().toISOString(), source: 'manual', via: null };
+      else quotes[ticker] = { priceCents, asOf: new Date().toISOString(), source: 'manual' };
       return { ...current, quotes };
     });
-    setPriceStatus(null);
+    setFailedTickers((failed) => failed.filter((t) => t !== ticker));
   }, []);
 
   /* ---------- inflows ---------- */
@@ -193,84 +203,198 @@ export function App() {
     [runRefresh],
   );
 
+  /* ---------- shares ---------- */
+
+  const updateHolding = useCallback((id: string, patch: Partial<Holding>) => {
+    setState((current) => ({
+      ...current,
+      holdings: current.holdings.map((h) => (h.id === id ? { ...h, ...patch } : h)),
+    }));
+  }, []);
+
+  const removeHolding = useCallback((id: string) => {
+    setState((current) => ({ ...current, holdings: current.holdings.filter((h) => h.id !== id) }));
+  }, []);
+
+  const addHolding = useCallback(
+    (ticker: string, units: number, account: string) => {
+      setState((current) => ({ ...current, holdings: [...current.holdings, createHolding(ticker, units, account)] }));
+      void runRefresh([ticker], false);
+    },
+    [runRefresh],
+  );
+
+  /* ---------- settling what's past its date ---------- */
+
+  const settleVest = (vest: RsuInflow, units: number) =>
+    setState((current) => ({
+      ...current,
+      holdings: addShares(current.holdings, vest.ticker, units),
+      inflows: current.inflows.filter((i) => i.id !== vest.id),
+    }));
+
+  const settleDeposit = (deposit: CashInflow) =>
+    setState((current) => ({
+      ...current,
+      balance: current.balance + deposit.amount,
+      inflows: current.inflows.filter((i) => i.id !== deposit.id),
+    }));
+
+  const settleBucket = (bucket: Bucket) =>
+    setState((current) => ({
+      ...current,
+      balance: current.balance - bucket.amount,
+      buckets: current.buckets.filter((b) => b.id !== bucket.id),
+    }));
+
   return (
-    <main className="page">
-      <header>
-        <h1 className="page-title">Account Divider</h1>
-        <p className="page-subtitle">
-          Split a savings balance into named buckets, then project it forward through the money you
-          expect to come in and go out.
-        </p>
-      </header>
+    <>
+      <Summary
+        cash={now.cash}
+        shares={now.shares}
+        must={total('must')}
+        want={total('want')}
+        derived={now.derived}
+      />
+      <main className="page">
+        <h1 className="visually-hidden">Account Divider</h1>
+        <Verdict buckets={openBuckets} funding={funding} sell={sell} tickers={tickers} quotes={state.quotes} />
 
-      <section className="card">
-        <AmountInput
-          id="account-balance"
-          className="balance-field"
-          label="Account balance"
-          showLabel
-          value={state.balance}
-          onChange={setBalance}
-        />
-      </section>
+        <Section
+          id="have"
+          title="What you have"
+          toCheck={pastVests.length}
+          gist={formatDollars(now.onHand)}
+        >
+          <div className="subsection">
+            <h3 className="subsection-title">Cash</h3>
+            <p className="subsection-note">
+              Money you can spend without selling stock, such as a money market fund or savings account.
+            </p>
+            <AmountInput
+              id="account-balance"
+              className="balance-field"
+              label="Cash balance"
+              value={state.balance}
+              onChange={setBalance}
+            />
+          </div>
 
-      <section className="card">
-        <Summary balance={todayMilestone.cash} derived={todayMilestone.derived} />
-      </section>
+          <div className="subsection">
+            <h3 className="subsection-title">Shares you own</h3>
+            <p className="subsection-note">
+              Yours now, once you sell. Counted at today's price, before any tax on gains.
+            </p>
+            {pastVests.length > 0 && (
+              <ul className="settle-list">
+                {pastVests.map((vest) => (
+                  <VestToCheck
+                    key={vest.id}
+                    vest={vest}
+                    onConfirm={(units) => settleVest(vest, units)}
+                    onDismiss={() => removeInflow(vest.id)}
+                    onReschedule={(date) => updateRsuInflow(vest.id, { date })}
+                  />
+                ))}
+              </ul>
+            )}
+            <SharesTable
+              holdings={state.holdings}
+              quotes={state.quotes}
+              onChange={updateHolding}
+              onRemove={removeHolding}
+              onAdd={addHolding}
+            />
+            <Prices
+              tickers={tickers}
+              quotes={state.quotes}
+              refreshing={refreshing}
+              failed={failedTickers}
+              live={state.livePrices}
+              onSetLive={setLivePrices}
+              onSetPrice={setPrice}
+              onRefresh={() => void runRefresh(tickers, true)}
+            />
+          </div>
+        </Section>
 
-      <section className="card">
-        <div className="section-head">
-          <h2 className="section-title">Timeline</h2>
-        </div>
-        <Timeline projection={projection} today={today} quotes={state.quotes} />
-      </section>
+        <Section
+          id="buckets"
+          title="What it's for"
+          toCheck={pastBuckets.length}
+          gist={`${formatDollars(now.derived.allocated)} set aside`}
+        >
+          {pastBuckets.length > 0 && (
+            <ul className="settle-list">
+              {pastBuckets.map((bucket) => (
+                <BucketToCheck
+                  key={bucket.id}
+                  bucket={bucket}
+                  cash={state.balance}
+                  onConfirm={() => settleBucket(bucket)}
+                  onDismiss={() => removeBucket(bucket.id)}
+                  onKeep={() => updateBucket(bucket.id, { date: null })}
+                />
+              ))}
+            </ul>
+          )}
+          <BucketTable
+            buckets={openBuckets}
+            funding={funding}
+            onChange={updateBucket}
+            onMove={reorderBucket}
+            onRemove={removeBucket}
+            onAdd={addBucket}
+          />
+        </Section>
 
-      <section className="card">
-        <div className="section-head">
-          <h2 className="section-title">Buckets</h2>
-        </div>
-        <BucketTable
-          buckets={state.buckets}
-          balance={todayMilestone.cash}
-          onChange={updateBucket}
-          onMove={reorderBucket}
-          onRemove={removeBucket}
-          onAdd={addBucket}
-        />
-      </section>
+        <Section
+          id="coming"
+          title="What's coming in"
+          toCheck={pastDeposits.length}
+          gist={expected.length > 0 ? `about ${formatDollars(sum(expected.map((e) => e.value ?? 0)))}` : 'nothing yet'}
+        >
+          {pastDeposits.length > 0 && (
+            <ul className="settle-list">
+              {pastDeposits.map((deposit) => (
+                <DepositToCheck
+                  key={deposit.id}
+                  deposit={deposit}
+                  onConfirm={() => settleDeposit(deposit)}
+                  onDismiss={() => removeInflow(deposit.id)}
+                />
+              ))}
+            </ul>
+          )}
+          <RsuSection
+            rows={vests.filter((v) => !isPast(v))}
+            quotes={state.quotes}
+            onChange={updateRsuInflow}
+            onRemove={removeInflow}
+            onAdd={addRsuInflow}
+          />
+          <CashSection
+            rows={deposits.filter((d) => !isPast(d))}
+            onChange={updateCashInflow}
+            onRemove={removeInflow}
+            onAdd={addCashInflow}
+          />
+        </Section>
 
-      <section className="card">
-        <div className="section-head">
-          <h2 className="section-title">Money coming in</h2>
-        </div>
-        <InflowTable
-          inflows={state.inflows}
-          quotes={state.quotes}
-          tickers={tickers}
-          today={today}
-          refreshing={refreshing}
-          priceStatus={priceStatus}
-          probing={probing}
-          probeResults={probeResults}
-          onProbe={runProbe}
-          useRelay={state.useRelay}
-          onSetUseRelay={setUseRelay}
-          onChangeCash={updateCashInflow}
-          onChangeRsu={updateRsuInflow}
-          onRemove={removeInflow}
-          onAddCash={addCashInflow}
-          onAddRsu={addRsuInflow}
-          onSetPrice={setPrice}
-          onRefreshPrices={() => void runRefresh(tickers, true)}
-        />
-      </section>
+        <Section id="timeline" title="How it plays out">
+          {total('want') > 0 && (
+            <label className="check">
+              <input type="checkbox" checked={mustOnly} onChange={(e) => setMustOnly(e.target.checked)} />
+              <span>Show must-pays only</span>
+            </label>
+          )}
+          <Timeline projection={shownProjection} today={today} quotes={state.quotes} />
+        </Section>
 
-      <section className="card">
-        <div className="section-head">
-          <h2 className="section-title">Backup</h2>
-        </div>
-        <DataTransfer state={state} onImport={setState} />
-      </section>
-    </main>
+        <Section id="backup" title="Backup" defaultOpen={false}>
+          <DataTransfer state={state} onImport={setState} />
+        </Section>
+      </main>
+    </>
   );
 }

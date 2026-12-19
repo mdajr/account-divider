@@ -1,4 +1,4 @@
-import type { Bucket, CashInflow, Inflow, RsuInflow } from './types';
+import type { Bucket, CashInflow, Holding, Inflow, Priority, RsuInflow } from './types';
 import type { IsoDate } from './dates';
 import { nextFreeSlot } from './palette';
 
@@ -37,6 +37,7 @@ export function createBucket(
   name: string,
   amount: number,
   date: IsoDate | null = null,
+  priority: Priority = 'must',
 ): Bucket {
   return {
     id: crypto.randomUUID(),
@@ -44,6 +45,7 @@ export function createBucket(
     amount,
     note: '',
     date,
+    priority,
     colorSlot: nextFreeSlot(existing.map((b) => b.colorSlot)),
     colorOverride: null,
   };
@@ -68,9 +70,32 @@ export function normalizeTicker(ticker: string): string {
   return ticker.trim().toUpperCase();
 }
 
-/** Every distinct ticker an RSU row references, in first-seen order. */
-export function tickersIn(inflows: readonly Inflow[]): string[] {
+export function createHolding(ticker: string, units: number, account: string): Holding {
+  return { id: crypto.randomUUID(), ticker: normalizeTicker(ticker), units, account };
+}
+
+/** Add shares to the existing position in that ticker, or open one. */
+export function addShares(holdings: readonly Holding[], ticker: string, units: number): Holding[] {
+  const index = holdings.findIndex((h) => h.ticker === ticker);
+  if (index === -1) return [...holdings, createHolding(ticker, units, '')];
+  // Share counts carry four decimals; rounding stops 0.1 + 0.2 reaching storage.
+  return holdings.map((h, i) =>
+    i === index ? { ...h, units: Math.round((h.units + units) * 10_000) / 10_000 } : h,
+  );
+}
+
+/**
+ * Best guess at the shares left after sell-to-cover. Rounded down because
+ * brokers sell whole shares; the real number comes from the brokerage.
+ */
+export function sharesAfterTax(vest: RsuInflow): number {
+  return Math.floor((vest.units * (10_000 - vest.taxRateBps)) / 10_000);
+}
+
+/** Every distinct ticker held or vesting, in first-seen order. */
+export function tickersIn(inflows: readonly Inflow[], holdings: readonly Holding[] = []): string[] {
   const seen: string[] = [];
+  for (const { ticker } of holdings) if (ticker !== '' && !seen.includes(ticker)) seen.push(ticker);
   for (const inflow of inflows) {
     if (inflow.kind !== 'rsu' || inflow.ticker === '') continue;
     if (!seen.includes(inflow.ticker)) seen.push(inflow.ticker);
@@ -78,13 +103,14 @@ export function tickersIn(inflows: readonly Inflow[]): string[] {
   return seen;
 }
 
-export function moveBucket(buckets: readonly Bucket[], index: number, delta: number): Bucket[] {
-  const target = index + delta;
-  if (index < 0 || index >= buckets.length || target < 0 || target >= buckets.length) {
-    return [...buckets];
-  }
+/** Swap a bucket with its neighbor in the same priority group. Order is rank. */
+export function moveBucket(buckets: readonly Bucket[], id: string, delta: -1 | 1): Bucket[] {
   const next = [...buckets];
-  const [moved] = next.splice(index, 1);
-  next.splice(target, 0, moved!);
+  const from = next.findIndex((b) => b.id === id);
+  if (from === -1) return next;
+  let to = from + delta;
+  while (next[to] && next[to]!.priority !== next[from]!.priority) to += delta;
+  if (!next[to]) return next;
+  [next[from], next[to]] = [next[to]!, next[from]!];
   return next;
 }

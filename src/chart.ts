@@ -8,12 +8,12 @@ import { addDays, daysBetween, formatMonthShort, monthStarts, type IsoDate } fro
  * picture is testable here.
  *
  * The chart is the allocation bar stood on its end and laid along a date axis:
- * reserved buckets stack up from zero, the cash-on-hand line runs above them,
+ * reserved buckets stack up from zero, the on-hand line runs above them,
  * and the gap between the two is unallocated.
  */
 
-/** How far a vest's share price is assumed to swing either way, in basis points. */
-export const VEST_SWING_BPS = 2000;
+/** How far share prices are assumed to swing either way, in basis points. */
+export const SHARE_SWING_BPS = 2000;
 
 /** One bucket's reservation: a flat band from today until the day it's spent. */
 export type Band = {
@@ -31,9 +31,10 @@ export type Step = {
   index: number;
   from: IsoDate;
   to: IsoDate;
+  onHand: number;
   cash: number;
   reserved: number;
-  /** Cash if every vest so far came in `VEST_SWING_BPS` lower / higher. */
+  /** On hand if shares were worth `SHARE_SWING_BPS` less / more. */
   low: number;
   high: number;
 };
@@ -46,12 +47,10 @@ export type ChartModel = {
   yMin: number;
   yMax: number;
   yTicks: number[];
-  hasVests: boolean;
-  hasShortfall: boolean;
 };
 
-export function vestSwing(vested: number): number {
-  return Math.round((vested * VEST_SWING_BPS) / 10_000);
+export function shareSwing(shares: number): number {
+  return Math.round((shares * SHARE_SWING_BPS) / 10_000);
 }
 
 /**
@@ -89,20 +88,21 @@ export function buildChart(projection: Projection): ChartModel {
   });
 
   const steps: Step[] = milestones.map((milestone, index) => {
-    const swing = vestSwing(milestone.vested);
+    const swing = shareSwing(milestone.shares);
     return {
       milestone,
       index,
       from: milestone.date,
       to: milestones[index + 1]?.date ?? end,
+      onHand: milestone.onHand,
       cash: milestone.cash,
       reserved: milestone.derived.allocated,
-      low: milestone.cash - swing,
-      high: milestone.cash + swing,
+      low: milestone.onHand - swing,
+      high: milestone.onHand + swing,
     };
   });
 
-  const lowest = Math.min(0, ...steps.map((s) => s.low));
+  const lowest = Math.min(0, ...steps.map((s) => Math.min(s.low, s.cash)));
   const highest = Math.max(...steps.map((s) => Math.max(s.high, s.reserved)));
   const { min: yMin, max: yMax, ticks: yTicks } = niceScale(lowest, highest > lowest ? highest : lowest + 1000);
 
@@ -114,8 +114,6 @@ export function buildChart(projection: Projection): ChartModel {
     yMin,
     yMax,
     yTicks,
-    hasVests: milestones.some((m) => m.vested > 0),
-    hasShortfall: milestones.some((m) => m.derived.isOverAllocated),
   };
 }
 
@@ -184,7 +182,7 @@ export function shortfallRun(
   return { from: milestones[i]!.date, until: milestones[j]?.date ?? null };
 }
 
-/** Unallocated at its lowest if every vest came in `VEST_SWING_BPS` lower. */
-export function lowestWithVestDrop(milestones: readonly Milestone[]): number {
-  return Math.min(...milestones.map((m) => m.derived.unallocated - vestSwing(m.vested)));
+/** Unallocated at its lowest if shares were worth `SHARE_SWING_BPS` less. */
+export function lowestWithShareDrop(milestones: readonly Milestone[]): number {
+  return Math.min(...milestones.map((m) => m.derived.unallocated - shareSwing(m.shares)));
 }

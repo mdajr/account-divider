@@ -1,24 +1,31 @@
-import type { Bucket } from '../types';
+import type { Bucket, Priority } from '../types';
 import type { IsoDate } from '../dates';
+import type { Funding } from '../plan';
+import { formatDate } from '../dates';
 import { formatDollars } from '../money';
 import { slotColor } from '../palette';
 import type { ColorMode } from '../palette';
-import { percentOf } from '../state';
 import { AmountInput } from './AmountInput';
 import { DateField } from './DateField';
 
 type Props = {
   bucket: Bucket;
-  index: number;
-  count: number;
-  balance: number;
+  isFirst: boolean;
+  isLast: boolean;
+  funding: Funding | undefined;
   mode: ColorMode;
   onChange: (id: string, patch: Partial<Bucket>) => void;
-  onMove: (index: number, delta: number) => void;
+  onMove: (id: string, delta: -1 | 1) => void;
   onRemove: (id: string) => void;
 };
 
-export function BucketRow({ bucket, index, count, balance, mode, onChange, onMove, onRemove }: Props) {
+function FundingText({ funding }: { funding: Funding | undefined }) {
+  if (!funding || funding.kind === 'covered') return <span className="funded">Covered</span>;
+  if (funding.kind === 'wait') return <span className="waits">From {formatDate(funding.until)}</span>;
+  return <span className="shorts">Short {formatDollars(funding.by)}</span>;
+}
+
+export function BucketRow({ bucket, isFirst, isLast, funding, mode, onChange, onMove, onRemove }: Props) {
   const color = bucket.colorOverride ?? slotColor(bucket.colorSlot, mode);
   const name = bucket.name.trim() || 'Untitled';
 
@@ -57,8 +64,6 @@ export function BucketRow({ bucket, index, count, balance, mode, onChange, onMov
         />
       </td>
 
-      <td className="numeric">{balance > 0 ? `${percentOf(bucket.amount, balance).toFixed(1)}%` : '—'}</td>
-
       <td className="col-date">
         <DateField
           id={`date-${bucket.id}`}
@@ -67,10 +72,25 @@ export function BucketRow({ bucket, index, count, balance, mode, onChange, onMov
           title={
             bucket.date
               ? 'Money leaves on this day'
-              : 'No date — held indefinitely. Pick a day to spend it.'
+              : 'No date, so held indefinitely. Pick a day to spend it.'
           }
           onChange={(date: IsoDate | null) => onChange(bucket.id, { date })}
         />
+      </td>
+
+      <td className="col-status">
+        <FundingText funding={bucket.amount > 0 ? funding : undefined} />
+      </td>
+
+      <td className="col-priority">
+        <select
+          aria-label={`Priority for ${name}`}
+          value={bucket.priority}
+          onChange={(e) => onChange(bucket.id, { priority: e.target.value as Priority })}
+        >
+          <option value="must">Must pay</option>
+          <option value="want">Nice to have</option>
+        </select>
       </td>
 
       <td className="col-note">
@@ -91,8 +111,8 @@ export function BucketRow({ bucket, index, count, balance, mode, onChange, onMov
           <button
             type="button"
             className="icon"
-            onClick={() => onMove(index, -1)}
-            disabled={index === 0}
+            onClick={() => onMove(bucket.id, -1)}
+            disabled={isFirst}
             aria-label={`Move ${name} up`}
             title="Move up"
           >
@@ -101,8 +121,8 @@ export function BucketRow({ bucket, index, count, balance, mode, onChange, onMov
           <button
             type="button"
             className="icon"
-            onClick={() => onMove(index, 1)}
-            disabled={index === count - 1}
+            onClick={() => onMove(bucket.id, 1)}
+            disabled={isLast}
             aria-label={`Move ${name} down`}
             title="Move down"
           >

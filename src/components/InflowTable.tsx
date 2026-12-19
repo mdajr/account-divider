@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { CashInflow, Inflow, Quote, RsuInflow } from '../types';
+import type { CashInflow, Quote, RsuInflow } from '../types';
 import { isIsoDate, type IsoDate } from '../dates';
 import {
   formatDollars,
@@ -9,12 +9,10 @@ import {
   parseDollars,
   parseErrorMessage,
   parsePercentBps,
-  parsePriceCents,
   parseUnits,
 } from '../money';
 import { normalizeTicker } from '../state';
 import { valueInflow } from '../timeline';
-import { describeOutcome, RELAY_NAMES, type Outcome, type Provider } from '../quotes';
 import { AmountInput } from './AmountInput';
 import { DateField } from './DateField';
 import { ValueField } from './ValueField';
@@ -22,35 +20,6 @@ import { ValueField } from './ValueField';
 /* Module-scope so their identity is stable across renders. */
 const unitsDisplay = (units: number) => (units === 0 ? '' : formatUnits(units));
 const rateDisplay = (bps: number) => (bps === 0 ? '' : formatPercentBps(bps).replace('%', ''));
-const priceDisplay = (cents: number) => (cents === 0 ? '' : (cents / 100).toFixed(2));
-
-export type PriceStatus = { kind: 'ok' | 'error'; message: string } | null;
-
-export type ProbeResults = {
-  ticker: string;
-  rows: { provider: Provider; outcome: Outcome }[];
-} | null;
-
-type Props = {
-  inflows: Inflow[];
-  quotes: Record<string, Quote>;
-  tickers: string[];
-  today: IsoDate;
-  refreshing: boolean;
-  priceStatus: PriceStatus;
-  probing: boolean;
-  probeResults: ProbeResults;
-  onProbe: (ticker: string) => void;
-  useRelay: boolean;
-  onSetUseRelay: (value: boolean) => void;
-  onChangeCash: (id: string, patch: Partial<CashInflow>) => void;
-  onChangeRsu: (id: string, patch: Partial<RsuInflow>) => void;
-  onRemove: (id: string) => void;
-  onAddCash: (name: string, date: IsoDate, amount: number) => void;
-  onAddRsu: (name: string, date: IsoDate, ticker: string, units: number, taxRateBps: number) => void;
-  onSetPrice: (ticker: string, priceCents: number) => void;
-  onRefreshPrices: () => void;
-};
 
 const onEnter = (submit: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
   if (event.key === 'Enter') {
@@ -59,67 +28,16 @@ const onEnter = (submit: () => void) => (event: KeyboardEvent<HTMLInputElement>)
   }
 };
 
-export function InflowTable({
-  inflows,
-  quotes,
-  tickers,
-  today,
-  refreshing,
-  priceStatus,
-  probing,
-  probeResults,
-  onProbe,
-  useRelay,
-  onSetUseRelay,
-  onChangeCash,
-  onChangeRsu,
-  onRemove,
-  onAddCash,
-  onAddRsu,
-  onSetPrice,
-  onRefreshPrices,
-}: Props) {
-  const cash = inflows.filter((inflow): inflow is CashInflow => inflow.kind === 'cash');
-  const rsus = inflows.filter((inflow): inflow is RsuInflow => inflow.kind === 'rsu');
-
-  return (
-    <div className="inflows">
-      <CashSection rows={cash} today={today} onChange={onChangeCash} onRemove={onRemove} onAdd={onAddCash} />
-      <RsuSection
-        rows={rsus}
-        quotes={quotes}
-        onChange={onChangeRsu}
-        onRemove={onRemove}
-        onAdd={onAddRsu}
-      />
-      <PriceSection
-        tickers={tickers}
-        quotes={quotes}
-        refreshing={refreshing}
-        status={priceStatus}
-        probing={probing}
-        probeResults={probeResults}
-        onProbe={onProbe}
-        useRelay={useRelay}
-        onSetUseRelay={onSetUseRelay}
-        onSetPrice={onSetPrice}
-        onRefresh={onRefreshPrices}
-      />
-    </div>
-  );
-}
-
 /* ---------- cash deposits ---------- */
 
 type CashSectionProps = {
   rows: CashInflow[];
-  today: IsoDate;
   onChange: (id: string, patch: Partial<CashInflow>) => void;
   onRemove: (id: string) => void;
   onAdd: (name: string, date: IsoDate, amount: number) => void;
 };
 
-function CashSection({ rows, today, onChange, onRemove, onAdd }: CashSectionProps) {
+export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProps) {
   const [name, setName] = useState('');
   const [date, setDate] = useState<IsoDate | null>(null);
   const [amount, setAmount] = useState('');
@@ -142,7 +60,7 @@ function CashSection({ rows, today, onChange, onRemove, onAdd }: CashSectionProp
     <section className="subsection">
       <h3 className="subsection-title">Cash deposits</h3>
       <p className="subsection-note">
-        A known sum on a known day — a security deposit refund, a tax refund, a bonus.
+        A known amount on a known day: a tax refund, a bonus, a deposit coming back.
       </p>
 
       <div className="table-wrap">
@@ -161,7 +79,7 @@ function CashSection({ rows, today, onChange, onRemove, onAdd }: CashSectionProp
             {rows.length === 0 && (
               <tr>
                 <td className="empty-row" colSpan={4}>
-                  No deposits yet.
+                  No upcoming deposits.
                 </td>
               </tr>
             )}
@@ -280,7 +198,6 @@ function CashSection({ rows, today, onChange, onRemove, onAdd }: CashSectionProp
           </tbody>
         </table>
       </div>
-      <p className="subsection-hint">Today is {today}. Anything dated on or before today counts as already settled.</p>
     </section>
   );
 }
@@ -295,7 +212,7 @@ type RsuSectionProps = {
   onAdd: (name: string, date: IsoDate, ticker: string, units: number, taxRateBps: number) => void;
 };
 
-function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps) {
+export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps) {
   const [name, setName] = useState('');
   const [date, setDate] = useState<IsoDate | null>(null);
   const [ticker, setTicker] = useState('');
@@ -324,9 +241,9 @@ function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps
 
   return (
     <section className="subsection">
-      <h3 className="subsection-title">RSU vests</h3>
+      <h3 className="subsection-title">Unvested RSUs</h3>
       <p className="subsection-note">
-        Valued at the latest share price, less withholding — so the estimate moves with the stock.
+        Shares you don't have yet, valued at today's price after tax. On the vest date each one moves to your shares for you to confirm.
       </p>
 
       <div className="table-wrap">
@@ -348,7 +265,7 @@ function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps
             {rows.length === 0 && (
               <tr>
                 <td className="empty-row" colSpan={7}>
-                  No vests yet.
+                  No upcoming vests.
                 </td>
               </tr>
             )}
@@ -385,7 +302,7 @@ function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps
                       id={`rsu-ticker-${row.id}`}
                       type="text"
                       value={row.ticker}
-                      placeholder="AAPL"
+                      placeholder="AMZN"
                       autoCapitalize="characters"
                       onChange={(event) => onChange(row.id, { ticker: normalizeTicker(event.target.value) })}
                     />
@@ -468,7 +385,7 @@ function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps
                   id="new-rsu-ticker"
                   type="text"
                   value={ticker}
-                  placeholder="AAPL"
+                  placeholder="AMZN"
                   autoCapitalize="characters"
                   onChange={(event) => {
                     setTicker(event.target.value);
@@ -538,170 +455,5 @@ function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSectionProps
         </table>
       </div>
     </section>
-  );
-}
-
-/* ---------- share prices ---------- */
-
-type PriceSectionProps = {
-  tickers: string[];
-  quotes: Record<string, Quote>;
-  refreshing: boolean;
-  status: PriceStatus;
-  probing: boolean;
-  probeResults: ProbeResults;
-  onProbe: (ticker: string) => void;
-  useRelay: boolean;
-  onSetUseRelay: (value: boolean) => void;
-  onSetPrice: (ticker: string, priceCents: number) => void;
-  onRefresh: () => void;
-};
-
-function PriceSection({
-  tickers,
-  quotes,
-  refreshing,
-  status,
-  probing,
-  probeResults,
-  onProbe,
-  useRelay,
-  onSetUseRelay,
-  onSetPrice,
-  onRefresh,
-}: PriceSectionProps) {
-  if (tickers.length === 0) return null;
-
-  return (
-    <section className="subsection">
-      <div className="section-head">
-        <h3 className="subsection-title">Share prices</h3>
-        <div className="row-actions">
-          <button type="button" onClick={() => onProbe(tickers[0]!)} disabled={probing || !useRelay}>
-            {probing ? 'Testing…' : 'Test sources'}
-          </button>
-          <button type="button" onClick={onRefresh} disabled={refreshing || !useRelay}>
-            {refreshing ? 'Refreshing…' : 'Refresh prices'}
-          </button>
-        </div>
-      </div>
-
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Ticker</th>
-              <th className="right">Price</th>
-              <th>As of</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tickers.map((ticker) => {
-              const quote = quotes[ticker];
-              return (
-                <tr key={ticker}>
-                  <td className="ticker-cell">{ticker}</td>
-                  <td className="col-amount">
-                    <ValueField
-                      id={`price-${ticker}`}
-                      label={`Share price for ${ticker}`}
-                      value={quote?.priceCents ?? 0}
-                      parse={parsePriceCents}
-                      format={priceDisplay}
-                      kind="price"
-                      placeholder="0.00"
-                      onChange={(cents) => onSetPrice(ticker, cents)}
-                    />
-                  </td>
-                  <td className="as-of">
-                    {quote ? (
-                      <>
-                        {new Date(quote.asOf).toLocaleString()}
-                        <span className="source-tag">
-                          {quote.source === 'manual' ? 'entered by you' : (quote.via ?? 'fetched')}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="muted">not fetched yet</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {status && (
-        <p className={status.kind === 'error' ? 'transfer-status error' : 'transfer-status'} role="status">
-          {status.message}
-        </p>
-      )}
-
-      <label className="relay-toggle">
-        <input
-          type="checkbox"
-          checked={useRelay}
-          onChange={(event) => onSetUseRelay(event.target.checked)}
-        />
-        <span>
-          <strong>Look prices up automatically.</strong> Neither price source lets a browser read its
-          reply directly, so lookups are relayed through {RELAY_NAMES.join(', ')} — free services that
-          will see which tickers you ask about. Unchecked, the app makes no outbound requests at all
-          and you enter prices yourself.
-        </span>
-      </label>
-
-      {probeResults && <ProbeTable results={probeResults} />}
-
-      <p className="subsection-hint">
-        Prices are delayed, and none of these services is a supported API — any of them can start
-        refusing at any time, which is what <strong>Test sources</strong> is for. A price you type
-        yourself is kept until you hit Refresh, which always re-fetches every ticker.
-      </p>
-    </section>
-  );
-}
-
-/**
- * Which source works depends on the browser and the network, not on anything
- * this code can inspect, so the results are shown rather than guessed at.
- */
-function ProbeTable({ results }: { results: NonNullable<ProbeResults> }) {
-  const anyWorked = results.rows.some((row) => row.outcome.kind === 'ok');
-
-  return (
-    <div className="probe">
-      <p className="probe-head">Source test · {results.ticker}</p>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Source</th>
-              <th>Endpoint</th>
-              <th>Result</th>
-              <th className="right">Time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {results.rows.map(({ provider, outcome }) => (
-              <tr key={provider.id}>
-                <td className="ticker-cell">{provider.label}</td>
-                <td className="probe-note">{provider.note}</td>
-                <td className={outcome.kind === 'ok' ? 'probe-ok' : 'probe-bad'}>
-                  {describeOutcome(outcome)}
-                </td>
-                <td className="numeric">{outcome.ms} ms</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="subsection-hint">
-        {anyWorked
-          ? 'At least one source works from this browser — Refresh prices will use it.'
-          : 'No source worked from this browser. "Blocked" hides the real status by design; the Network tab shows it. Typing prices in below always works.'}
-      </p>
-    </div>
   );
 }

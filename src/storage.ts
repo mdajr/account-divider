@@ -1,10 +1,12 @@
-import { emptyState, type AppState, type Bucket, type Inflow, type Quote } from './types';
+import { emptyState, type AppState, type Bucket, type Holding, type Inflow, type Quote } from './types';
 import { isValidAmount, isValidUnits } from './money';
 import { isIsoDate } from './dates';
 import { SLOT_COUNT } from './palette';
 import { normalizeTicker } from './state';
 
 const KEY = 'account-divider:v1';
+/** The last blob this version couldn't use as-is, so an upgrade can be undone. */
+export const BACKUP_KEY = 'account-divider:before-upgrade';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -29,8 +31,21 @@ function parseBucket(raw: unknown, index: number): Bucket | null {
     // v1 data has no date — an existing bucket is an open-ended reserve, which
     // is exactly what the app did before dates existed.
     date: isIsoDate(raw.date) ? raw.date : null,
+    // Before priorities existed everything was equally reserved. `must` keeps it so.
+    priority: raw.priority === 'want' ? 'want' : 'must',
     colorSlot: ((slot % SLOT_COUNT) + SLOT_COUNT) % SLOT_COUNT,
     colorOverride: override,
+  };
+}
+
+function parseHolding(raw: unknown): Holding | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.ticker !== 'string' || !isValidUnits(raw.units)) return null;
+  return {
+    id: typeof raw.id === 'string' && raw.id !== '' ? raw.id : crypto.randomUUID(),
+    ticker: normalizeTicker(raw.ticker),
+    units: raw.units,
+    account: typeof raw.account === 'string' ? raw.account : '',
   };
 }
 
@@ -42,7 +57,8 @@ function parseInflow(raw: unknown): Inflow | null {
   const id = typeof raw.id === 'string' && raw.id !== '' ? raw.id : crypto.randomUUID();
 
   if (raw.kind === 'rsu') {
-    if (typeof raw.ticker !== 'string' || raw.ticker.trim() === '') return null;
+    // Blank is allowed: it is what a row holds while its ticker is being retyped.
+    if (typeof raw.ticker !== 'string') return null;
     if (!isValidUnits(raw.units)) return null;
     if (
       typeof raw.taxRateBps !== 'number' ||
@@ -81,7 +97,7 @@ function parseQuotes(raw: unknown): Record<string, Quote> {
   const quotes: Record<string, Quote> = {};
   for (const [ticker, value] of Object.entries(raw)) {
     if (!isRecord(value)) continue;
-    const { priceCents, asOf, source, via } = value;
+    const { priceCents, asOf, source } = value;
     if (typeof priceCents !== 'number' || !Number.isInteger(priceCents) || priceCents <= 0) continue;
     if (typeof asOf !== 'string' || Number.isNaN(Date.parse(asOf))) continue;
     // `stooq` is the pre-multi-source spelling of `fetched`.
@@ -91,7 +107,6 @@ function parseQuotes(raw: unknown): Record<string, Quote> {
       priceCents,
       asOf,
       source: tag,
-      via: typeof via === 'string' && via !== '' ? via : null,
     };
   }
   return quotes;
@@ -106,19 +121,27 @@ function parseQuotes(raw: unknown): Record<string, Quote> {
  * dropping it quietly would change the totals without saying so. The same goes
  * for an inflow: a vest that vanished on import would understate future cash.
  *
- * v1 payloads (no dates, no inflows) load unchanged and upgrade in place.
+ * v1 (no dates or inflows) and v2 (no holdings or priorities) upgrade in place.
  */
 export function parseState(raw: unknown): AppState | null {
   if (!isRecord(raw)) return null;
   if (!isValidAmount(raw.balance)) return null;
   if (!Array.isArray(raw.buckets)) return null;
   if (raw.inflows !== undefined && !Array.isArray(raw.inflows)) return null;
+  if (raw.holdings !== undefined && !Array.isArray(raw.holdings)) return null;
 
   const buckets: Bucket[] = [];
   for (const [index, entry] of raw.buckets.entries()) {
     const bucket = parseBucket(entry, index);
     if (!bucket) return null;
     buckets.push(bucket);
+  }
+
+  const holdings: Holding[] = [];
+  for (const entry of raw.holdings ?? []) {
+    const holding = parseHolding(entry);
+    if (!holding) return null;
+    holdings.push(holding);
   }
 
   const inflows: Inflow[] = [];
@@ -129,14 +152,14 @@ export function parseState(raw: unknown): AppState | null {
   }
 
   return {
-    version: 2,
+    version: 3,
     balance: raw.balance,
+    holdings,
     buckets,
     inflows,
     quotes: parseQuotes(raw.quotes),
-    // Absent means an older file, which predates the setting; the relay is the
-    // default so a restored backup keeps fetching as it did.
-    useRelay: raw.useRelay !== false,
+    // `useRelay` is v2's name for the same opt-out, and it still counts.
+    livePrices: raw.livePrices !== false && raw.useRelay !== false,
   };
 }
 
@@ -145,9 +168,22 @@ export function load(): AppState {
   try {
     const stored = localStorage.getItem(KEY);
     if (!stored) return emptyState();
-    return parseState(JSON.parse(stored)) ?? emptyState();
+    const raw = parseJson(stored);
+    const state = parseState(raw);
+    // The app saves over this key as soon as it mounts, so keep the original
+    // whenever it was an older version or couldn't be read at all.
+    if (!state || !isRecord(raw) || raw.version !== state.version) localStorage.setItem(BACKUP_KEY, stored);
+    return state ?? emptyState();
   } catch {
     return emptyState();
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 

@@ -11,6 +11,7 @@ const bucket = (name: string, amount: number, date: IsoDate | null = null, slot 
   amount,
   note: '',
   date,
+  priority: 'must',
   colorSlot: slot,
   colorOverride: null,
 });
@@ -37,16 +38,16 @@ const quote = (priceCents: number): Quote => ({
   priceCents,
   asOf: '2026-09-17T12:00:00.000Z',
   source: 'fetched',
-  via: 'Stooq · daily',
 });
 
 const state = (over: Partial<AppState> = {}): AppState => ({
-  version: 2,
+  version: 3,
   balance: 0,
+  holdings: [],
   buckets: [],
   inflows: [],
   quotes: {},
-  useRelay: true,
+  livePrices: true,
   ...over,
 });
 
@@ -81,7 +82,7 @@ describe('projectTimeline', () => {
   it('always has a Today row, even with nothing scheduled', () => {
     const { milestones } = projectTimeline(state({ balance: 20_000, buckets: [bucket('Fund', 5000)] }), TODAY);
     expect(milestones).toHaveLength(1);
-    expect(milestones[0]).toMatchObject({ key: 'today', date: TODAY, isToday: true, cash: 20_000 });
+    expect(milestones[0]).toMatchObject({ key: 'today', date: TODAY, isToday: true, onHand: 20_000 });
     expect(milestones[0]?.derived.unallocated).toBe(15_000);
   });
 
@@ -90,7 +91,7 @@ describe('projectTimeline', () => {
       state({ balance: 10_000, inflows: [cash('Deposit refund', '2027-03-01', 4000)] }),
       TODAY,
     );
-    expect(projection.milestones.map((m) => [m.date, m.cash])).toEqual([
+    expect(projection.milestones.map((m) => [m.date, m.onHand])).toEqual([
       [TODAY, 10_000],
       ['2027-03-01', 14_000],
     ]);
@@ -104,12 +105,12 @@ describe('projectTimeline', () => {
     const [today, jan18] = projection.milestones;
 
     // Reserved but still on hand until the 18th.
-    expect(today).toMatchObject({ cash: 100_000 });
+    expect(today).toMatchObject({ onHand: 100_000 });
     expect(today?.derived.allocated).toBe(55_000);
     expect(today?.derived.unallocated).toBe(45_000);
 
     // On the 18th the money has left: nothing reserved, and what's left is free.
-    expect(jan18).toMatchObject({ cash: 45_000 });
+    expect(jan18).toMatchObject({ onHand: 45_000 });
     expect(jan18?.pending).toHaveLength(0);
     expect(jan18?.derived.unallocated).toBe(45_000);
     expect(jan18?.departures.map((b) => b.name)).toEqual(['Bathroom']);
@@ -128,7 +129,7 @@ describe('projectTimeline', () => {
       expect(milestone.pending.map((b) => b.name)).toContain('Emergency fund');
     }
     const last = projection.milestones.at(-1);
-    expect(last?.cash).toBe(30_000 + 50_000 - 55_000);
+    expect(last?.onHand).toBe(30_000 + 50_000 - 55_000);
     expect(last?.derived.allocated).toBe(20_000);
     expect(last?.derived.unallocated).toBe(5000);
   });
@@ -161,7 +162,7 @@ describe('projectTimeline', () => {
     const day = projection.milestones[1];
     expect(day?.arrivals).toHaveLength(2);
     expect(day?.departures).toHaveLength(1);
-    expect(day?.cash).toBe(2000);
+    expect(day?.onHand).toBe(2000);
   });
 
   it('folds back-dated entries into Today rather than hiding them in the past', () => {
@@ -174,8 +175,7 @@ describe('projectTimeline', () => {
       TODAY,
     );
     expect(projection.milestones).toHaveLength(1);
-    expect(projection.backdatedCount).toBe(2);
-    expect(projection.milestones[0]?.cash).toBe(1000 + 500 - 400);
+    expect(projection.milestones[0]?.onHand).toBe(1000 + 500 - 400);
     expect(projection.milestones[0]?.arrivals).toHaveLength(1);
     expect(projection.milestones[0]?.departures).toHaveLength(1);
   });
@@ -186,7 +186,7 @@ describe('projectTimeline', () => {
       TODAY,
     );
     expect(projection.unpricedTickers).toEqual(['AAPL']);
-    expect(projection.milestones[1]?.cash).toBe(1000);
+    expect(projection.milestones[1]?.onHand).toBe(1000);
     expect(projection.milestones[1]?.arrivals[0]?.value).toBeNull();
   });
 
@@ -201,7 +201,7 @@ describe('projectTimeline', () => {
     // Today: $60k on hand against $75k reserved.
     expect(projection.milestones[0]?.derived.isOverAllocated).toBe(true);
     // After the bathroom is paid for, cash goes negative outright.
-    expect(projection.milestones[1]?.cash).toBe(5000);
+    expect(projection.milestones[1]?.onHand).toBe(5000);
     expect(projection.milestones[1]?.derived.unallocated).toBe(-15_000);
   });
 
@@ -223,7 +223,7 @@ describe('projectTimeline', () => {
       TODAY,
     );
 
-    expect(projection.milestones.map((m) => [m.date, m.cash, m.derived.unallocated])).toEqual([
+    expect(projection.milestones.map((m) => [m.date, m.onHand, m.derived.unallocated])).toEqual([
       [TODAY, 40_000, -40_000],
       ['2026-11-30', 44_800, -35_200],
       // Bathroom paid: cash drops $55k, but so does what's reserved.
@@ -232,6 +232,21 @@ describe('projectTimeline', () => {
       ['2027-04-15', 18_979, -6021],
     ]);
     expect(projection.unpricedTickers).toEqual([]);
-    expect(projection.backdatedCount).toBe(0);
+  });
+
+  it('keeps shares apart from cash: held ones count today, vests on their date', () => {
+    const projection = projectTimeline(
+      state({
+        balance: 1000,
+        holdings: [{ id: 'h', ticker: 'AMZN', units: 10, account: '' }],
+        inflows: [vest('Q1', '2027-02-15', 'AMZN', 10, 5000)],
+        quotes: { AMZN: quote(20_000) },
+      }),
+      TODAY,
+    );
+    expect(projection.milestones.map((m) => [m.cash, m.shares, m.onHand])).toEqual([
+      [1000, 2000, 3000],
+      [1000, 3000, 4000],
+    ]);
   });
 });

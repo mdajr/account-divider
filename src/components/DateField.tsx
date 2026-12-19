@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { isIsoDate, type IsoDate } from '../dates';
 
 type Props = {
@@ -14,10 +15,13 @@ type Props = {
 /**
  * A native date picker. Clearing it is meaningful, not an error: an empty date
  * means "held indefinitely", which is the right default for a reserve that never
- * gets spent. The value is only committed once it is a real calendar date, so a
- * half-typed year never lands in state as `0002-01-18`.
+ * gets spent. Typing a year passes through `0002`, `0020` and `0202`, all real
+ * dates, so those stay in the field and only a plausible year is committed.
  */
 export function DateField({ id, label, value, onChange, showLabel = false, className, title }: Props) {
+  const [draft, setDraft] = useState(value ?? '');
+  useEffect(() => setDraft(value ?? ''), [value]);
+
   return (
     <div className={className}>
       <label htmlFor={id} className={showLabel ? undefined : 'visually-hidden'}>
@@ -27,12 +31,15 @@ export function DateField({ id, label, value, onChange, showLabel = false, class
         id={id}
         type="date"
         className="date-input"
-        value={value ?? ''}
+        value={draft}
         title={title}
         onChange={(event) => {
           const next = event.target.value;
-          onChange(isIsoDate(next) ? next : null);
+          setDraft(next);
+          if (next === '') onChange(null);
+          else if (isIsoDate(next) && next >= '2000') onChange(next);
         }}
+        onBlur={() => setDraft(value ?? '')}
       />
     </div>
   );

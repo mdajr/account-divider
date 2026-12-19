@@ -42,8 +42,8 @@ export function DataTransfer({ state, onImport }: Props) {
         });
         return;
       }
-      const hasData = state.buckets.length > 0 || state.inflows.length > 0 || state.balance > 0;
-      if (hasData && !window.confirm('Replace your current balance, buckets and expected deposits with this file?')) {
+      const hasData = state.buckets.length > 0 || state.inflows.length > 0 || state.holdings.length > 0 || state.balance > 0;
+      if (hasData && !window.confirm('Replace your cash, shares, buckets and expected money with this file?')) {
         setStatus({ kind: 'ok', message: 'Import cancelled.' });
         return;
       }

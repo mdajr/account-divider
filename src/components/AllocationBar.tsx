@@ -7,7 +7,7 @@ import { formatDollars } from '../money';
 import { inkOn, slotColor, UNALLOCATED_COLOR } from '../palette';
 import { useColorMode, useElementWidth } from '../hooks';
 
-const LABEL_FONT = '500 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+const LABEL_FONT = '500 12px "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 /** 8px padding each side plus the 2px separator. */
 const LABEL_CHROME = 20;
 
@@ -67,14 +67,16 @@ function Marker({ percent, text, critical = false, raised = false }: MarkerProps
       <span className={critical ? 'marker-text critical' : 'marker-text'} style={anchorFor(percent)}>
         {text}
       </span>
-      <span className="marker-stem" style={{ height: raised ? 22 : 8 }} />
+      <span className="marker-stem" style={{ height: raised ? 28 : 8 }} />
     </div>
   );
 }
 
 type Props = {
-  /** Cash on hand for this snapshot — today's balance, or a projected one. */
+  /** Cash plus shares. */
   balance: number;
+  /** The part of `balance` that is already cash. */
+  cash: number;
   /** The buckets still held at this point in time. */
   buckets: readonly Bucket[];
   derived: Derived;
@@ -82,7 +84,7 @@ type Props = {
   emptyMessage?: string;
 };
 
-export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props) {
+export function AllocationBar({ balance, cash, buckets, derived, emptyMessage }: Props) {
   const mode = useColorMode();
   const trackRef = useRef<HTMLDivElement>(null);
   const trackWidth = useElementWidth(trackRef);
@@ -112,7 +114,7 @@ export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props
   if (unallocated > 0) {
     segments.push({
       key: '__unallocated',
-      label: 'Unallocated',
+      label: 'Free',
       amount: unallocated,
       color: UNALLOCATED_COLOR[mode],
       percent: percentOf(unallocated, denominator),
@@ -124,8 +126,8 @@ export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props
   // Exactly equal: one marker with one combined label, rather than two lines of
   // overstruck text at the same pixel.
   const markersCoincide = allocated === balance;
-  const allocatedLabel = `${formatDollars(allocated)} allocated`;
-  const balanceLabel = `${formatDollars(balance)} balance`;
+  const allocatedLabel = `${formatDollars(allocated)} set aside`;
+  const balanceLabel = `${formatDollars(balance)} total`;
   // Measured in pixels, not percent: on a phone two markers 30 points apart
   // still overstrike each other, and a percentage tells you nothing about that.
   const markersClose =
@@ -142,7 +144,7 @@ export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props
     <div className="bar-block">
       <div className="marker-rail">
         {markersCoincide ? (
-          <Marker percent={allocatedPercent} text={`${formatDollars(allocated)} — fully allocated`} />
+          <Marker percent={allocatedPercent} text={`${formatDollars(allocated)} set aside, nothing left over`} />
         ) : (
           <>
             <Marker percent={allocatedPercent} text={allocatedLabel} critical={isOverAllocated} />
@@ -190,6 +192,20 @@ export function AllocationBar({ balance, buckets, derived, emptyMessage }: Props
           <span className="bar-overlay" style={{ left: `${balancePercent}%` }} />
         )}
       </div>
+
+      {/* The same scale again, split by what the money is rather than what it's
+          for: where the stripes start is where paying for things means selling. */}
+      {balance > cash && cash >= 0 && (
+        <>
+          <div className="source-rail" aria-hidden="true">
+            <div className="source-cash" style={{ width: `${percentOf(cash, denominator)}%` }} />
+            <div className="source-shares" style={{ width: `${percentOf(balance - cash, denominator)}%` }} />
+          </div>
+          <p className="bar-caption">
+            {formatDollars(cash)} in cash (solid), {formatDollars(balance - cash)} in shares (striped)
+          </p>
+        </>
+      )}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { load, parseState, save } from './storage';
+import { BACKUP_KEY, load, parseState, save } from './storage';
 import { emptyState } from './types';
 
 const valid = {
-  version: 2 as const,
+  version: 3 as const,
   balance: 20000,
+  holdings: [{ id: 'h', ticker: 'AMZN', units: 42.5, account: 'Brokerage' }],
   buckets: [
     {
       id: 'a',
@@ -12,6 +13,7 @@ const valid = {
       amount: 5000,
       note: 'quote pending',
       date: '2027-01-18',
+      priority: 'want' as const,
       colorSlot: 0,
       colorOverride: null,
     },
@@ -33,10 +35,9 @@ const valid = {
       priceCents: 24550,
       asOf: '2026-09-17T12:00:00.000Z',
       source: 'fetched' as const,
-      via: 'AllOrigins → Stooq',
     },
   },
-  useRelay: true,
+  livePrices: true,
 };
 
 describe('parseState', () => {
@@ -57,24 +58,23 @@ describe('parseState', () => {
       buckets: [{ id: 'a', name: 'Emergency fund', amount: 100, colorSlot: 0 }],
     });
     expect(parsed).toEqual({
-      version: 2,
+      version: 3,
       balance: 100,
+      holdings: [],
       // An existing bucket becomes an open-ended reserve, which is what the app
       // did before dates existed.
       buckets: [
-        { id: 'a', name: 'Emergency fund', amount: 100, note: '', date: null, colorSlot: 0, colorOverride: null },
+        { id: 'a', name: 'Emergency fund', amount: 100, note: '', date: null, priority: 'must', colorSlot: 0, colorOverride: null },
       ],
       inflows: [],
       quotes: {},
-      // Older files predate the setting; the relay stays on so a restored
-      // backup keeps fetching the way it used to.
-      useRelay: true,
+      livePrices: true,
     });
   });
 
-  it('respects an explicit opt-out of the relay', () => {
-    expect(parseState({ version: 2, balance: 0, buckets: [], useRelay: false })?.useRelay).toBe(false);
-    expect(parseState({ version: 2, balance: 0, buckets: [] })?.useRelay).toBe(true);
+  it('carries over an opt-out of price lookups made under the old name', () => {
+    expect(parseState({ version: 2, balance: 0, buckets: [], useRelay: false })?.livePrices).toBe(false);
+    expect(parseState({ version: 2, balance: 0, buckets: [] })?.livePrices).toBe(true);
   });
 
   it('rejects an impossible bucket date rather than rescheduling money silently', () => {
@@ -136,7 +136,6 @@ describe('parseState', () => {
       priceCents: 24550,
       asOf: '2026-09-17T12:00:00.000Z',
       source: 'fetched',
-      via: null,
     });
   });
 
@@ -197,6 +196,26 @@ describe('load / save', () => {
     expect(load()).toEqual(valid);
   });
 
+  it('keeps the original when upgrading an older version', () => {
+    const v2 = JSON.stringify({
+      version: 2,
+      balance: 500,
+      buckets: [{ id: 'a', name: 'Rent', amount: 100, date: '2027-01-01', colorSlot: 0 }],
+      inflows: [{ kind: 'rsu', id: 'v', name: 'Q4', date: '2026-11-15', ticker: 'AMZN', units: 40, taxRateBps: 3700 }],
+      quotes: {},
+      useRelay: true,
+    });
+    localStorage.setItem('account-divider:v1', v2);
+    const upgraded = load();
+    expect(upgraded).toMatchObject({ version: 3, balance: 500, holdings: [], buckets: [{ priority: 'must' }] });
+    expect(upgraded.inflows).toHaveLength(1);
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(v2);
+    // Current data isn't backed up over the pre-upgrade copy.
+    save(upgraded);
+    load();
+    expect(localStorage.getItem(BACKUP_KEY)).toBe(v2);
+  });
+
   it('returns an empty state when nothing is stored', () => {
     expect(load()).toEqual(emptyState());
   });
@@ -204,6 +223,7 @@ describe('load / save', () => {
   it('survives a corrupt key instead of throwing', () => {
     localStorage.setItem('account-divider:v1', '{not json');
     expect(load()).toEqual(emptyState());
+    expect(localStorage.getItem(BACKUP_KEY)).toBe('{not json');
   });
 
   it('survives a valid-JSON-but-wrong-shape key', () => {

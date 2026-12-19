@@ -1,26 +1,33 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { Bucket } from '../types';
+import type { Bucket, Priority } from '../types';
+import type { Funding } from '../plan';
 import type { IsoDate } from '../dates';
-import { parseDollars, parseErrorMessage } from '../money';
+import { formatDollars, parseDollars, parseErrorMessage } from '../money';
 import { useColorMode } from '../hooks';
 import { BucketRow } from './BucketRow';
 import { DateField } from './DateField';
 
 type Props = {
   buckets: Bucket[];
-  balance: number;
+  funding: Map<string, Funding>;
   onChange: (id: string, patch: Partial<Bucket>) => void;
-  onMove: (index: number, delta: number) => void;
+  onMove: (id: string, delta: -1 | 1) => void;
   onRemove: (id: string) => void;
-  onAdd: (name: string, amount: number, date: IsoDate | null) => void;
+  onAdd: (name: string, amount: number, date: IsoDate | null, priority: Priority) => void;
 };
 
-export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAdd }: Props) {
+const GROUPS = [
+  { priority: 'must', title: 'Must pay', hint: 'Funded first.' },
+  { priority: 'want', title: 'Nice to have', hint: 'Funded from what’s left, top row first.' },
+] as const;
+
+export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAdd }: Props) {
   const mode = useColorMode();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState<IsoDate | null>(null);
+  const [priority, setPriority] = useState<Priority>('must');
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -35,7 +42,7 @@ export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAd
       setError(parseErrorMessage(parsed.reason));
       return;
     }
-    onAdd(trimmed, parsed.value, date);
+    onAdd(trimmed, parsed.value, date, priority);
     setName('');
     setAmount('');
     setDate(null);
@@ -59,8 +66,9 @@ export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAd
             </th>
             <th>Bucket</th>
             <th className="right">Amount</th>
-            <th className="right">Share</th>
             <th>Spend on</th>
+            <th>Status</th>
+            <th>Priority</th>
             <th>Note</th>
             <th>
               <span className="visually-hidden">Actions</span>
@@ -70,25 +78,39 @@ export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAd
         <tbody>
           {buckets.length === 0 && (
             <tr>
-              <td className="empty-row" colSpan={7}>
-                No buckets yet — add one below to start dividing the balance.
+              <td className="empty-row" colSpan={8}>
+                Nothing set aside yet. Add your first bucket below.
               </td>
             </tr>
           )}
 
-          {buckets.map((bucket, index) => (
-            <BucketRow
-              key={bucket.id}
-              bucket={bucket}
-              index={index}
-              count={buckets.length}
-              balance={balance}
-              mode={mode}
-              onChange={onChange}
-              onMove={onMove}
-              onRemove={onRemove}
-            />
-          ))}
+          {GROUPS.map((group) => {
+            const rows = buckets.filter((b) => b.priority === group.priority);
+            if (rows.length === 0) return null;
+            return (
+              <Fragment key={group.priority}>
+                <tr className="group-row">
+                  <th colSpan={8} scope="colgroup">
+                    {group.title} <strong>{formatDollars(rows.reduce((sum, b) => sum + b.amount, 0))}</strong>
+                    <span className="muted">{group.hint}</span>
+                  </th>
+                </tr>
+                {rows.map((bucket, index) => (
+                  <BucketRow
+                    key={bucket.id}
+                    bucket={bucket}
+                    isFirst={index === 0}
+                    isLast={index === rows.length - 1}
+                    funding={funding.get(bucket.id)}
+                    mode={mode}
+                    onChange={onChange}
+                    onMove={onMove}
+                    onRemove={onRemove}
+                  />
+                ))}
+              </Fragment>
+            );
+          })}
 
           <tr className="add-row">
             <td />
@@ -127,15 +149,25 @@ export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAd
                 onKeyDown={onEnter}
               />
             </td>
-            <td />
             <td className="col-date">
               <DateField
                 id="new-bucket-date"
                 label="New bucket spend date"
                 value={date}
-                title="Optional — leave empty to hold this money indefinitely"
+                title="Optional. Leave empty to hold this money indefinitely"
                 onChange={setDate}
               />
+            </td>
+            <td />
+            <td className="col-priority">
+              <select
+                aria-label="New bucket priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as Priority)}
+              >
+                <option value="must">Must pay</option>
+                <option value="want">Nice to have</option>
+              </select>
             </td>
             <td />
             <td>
@@ -149,7 +181,7 @@ export function BucketTable({ buckets, balance, onChange, onMove, onRemove, onAd
 
           {error && (
             <tr>
-              <td colSpan={7}>
+              <td colSpan={8}>
                 <p className="field-error" role="alert">
                   {error}
                 </p>

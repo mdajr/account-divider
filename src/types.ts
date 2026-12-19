@@ -1,5 +1,8 @@
 import type { IsoDate } from './dates';
 
+/** A bill you can't skip, or something that waits until there's room for it. */
+export type Priority = 'must' | 'want';
+
 export type Bucket = {
   id: string;
   name: string;
@@ -12,6 +15,7 @@ export type Bucket = {
    * bucket is reserved until its date and gone from every snapshot after it.
    */
   date: IsoDate | null;
+  priority: Priority;
   /** 0-7 index into the categorical palette. Assigned at creation and never
    *  recomputed, so reordering or deleting never repaints the survivors. */
   colorSlot: number;
@@ -53,32 +57,39 @@ export type Quote = {
   priceCents: number;
   /** ISO timestamp of when this price was captured. */
   asOf: string;
-  /** `manual` prices are never overwritten by the automatic refresh. */
+  /** A `manual` price holds for a day before live prices resume. */
   source: 'fetched' | 'manual';
-  /** Which source supplied it; null when the user typed it in. */
-  via: string | null;
+};
+
+/** Shares already owned: spendable, but only after selling them. */
+export type Holding = {
+  id: string;
+  /** Uppercase, e.g. `AAPL`. */
+  ticker: string;
+  units: number;
+  /** Where they're held. Free text, purely a reminder. */
+  account: string;
 };
 
 export type AppState = {
-  version: 2;
-  /** Whole dollars, non-negative integer. */
+  version: 3;
+  /** Cash, excluding shares. Whole dollars, non-negative integer. */
   balance: number;
+  holdings: Holding[];
   buckets: Bucket[];
   inflows: Inflow[];
   /** Keyed by uppercase ticker. A cache, not user data — safe to lose. */
   quotes: Record<string, Quote>;
-  /**
-   * Whether price lookups may go through a third-party relay. Off means the app
-   * makes no outbound requests at all and prices are typed in by hand.
-   */
-  useRelay: boolean;
+  /** Off means the app makes no outbound requests and prices are typed in. */
+  livePrices: boolean;
 };
 
 export const emptyState = (): AppState => ({
-  version: 2,
+  version: 3,
   balance: 0,
+  holdings: [],
   buckets: [],
   inflows: [],
   quotes: {},
-  useRelay: true,
+  livePrices: true,
 });

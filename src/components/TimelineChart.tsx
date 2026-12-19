@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { Quote } from '../types';
 import type { Projection } from '../timeline';
-import { buildChart, monthTicks, vestSwing, VEST_SWING_BPS, type ChartModel } from '../chart';
+import { buildChart, monthTicks, shareSwing, SHARE_SWING_BPS, type ChartModel } from '../chart';
 import { daysBetween, describeDistance, formatDate, type IsoDate } from '../dates';
 import { formatAxisDollars, formatDollars, formatPercentBps } from '../money';
 import { slotColor } from '../palette';
@@ -61,10 +61,10 @@ function Plot({ model, width, today, quotes }: PlotProps) {
     (date) => x(date) - plotLeft >= X_LABEL_ROOM,
   );
 
-  // Step-after: cash is flat until the next event, then jumps straight to it.
-  const cashPath = steps
-    .map((s, i) => `${i === 0 ? `M${x(s.from)},${y(s.cash)}` : `V${y(s.cash)}`}H${x(s.to)}`)
-    .join('');
+  // Step-after: money is flat until the next event, then jumps straight to it.
+  const stepPath = (value: (s: ChartModel['steps'][number]) => number) =>
+    steps.map((s, i) => `${i === 0 ? `M${x(s.from)},` : 'V'}${y(value(s))}H${x(s.to)}`).join('');
+  const hasShares = steps.some((s) => s.onHand !== s.cash);
 
   const pick = (clientX: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -154,17 +154,17 @@ function Plot({ model, width, today, quotes }: PlotProps) {
         {steps.map((s) => {
           const x0 = x(s.from);
           const w = Math.max(x(s.to) - x0, 1);
-          if (s.cash > s.reserved) {
-            const top = y(s.cash);
+          if (s.onHand > s.reserved) {
+            const top = y(s.onHand);
             const bottom = y(s.reserved) - (s.reserved > 0 ? GAP : 0);
             return bottom - top > 0 ? (
               <rect key={`free-${s.index}`} className="chart-free" x={x0} width={w} y={top} height={bottom - top} />
             ) : null;
           }
-          if (s.cash < s.reserved) {
+          if (s.onHand < s.reserved) {
             // The reservations the cash can't reach are veiled and hatched.
             const top = y(s.reserved);
-            const h = Math.max(y(s.cash) - top, 1);
+            const h = Math.max(y(s.onHand) - top, 1);
             return (
               <g key={`short-${s.index}`}>
                 <rect className="chart-short" x={x0} width={w} y={top} height={h} />
@@ -175,7 +175,7 @@ function Plot({ model, width, today, quotes }: PlotProps) {
           return null;
         })}
 
-        {/* Where the cash would land if vests came in lower or higher. */}
+        {/* Where the total would land if share prices moved. */}
         {steps
           .filter((s) => s.high > s.low)
           .map((s) => (
@@ -186,7 +186,8 @@ function Plot({ model, width, today, quotes }: PlotProps) {
             </g>
           ))}
 
-        <path className="chart-cash" d={cashPath} />
+        {hasShares && <path className="chart-cash-alone" d={stepPath((s) => s.cash)} />}
+        <path className="chart-cash" d={stepPath((s) => s.onHand)} />
 
         {/* Event markers under the plot: ▲ money in, ▼ money out. */}
         {steps.slice(1).map((s) => {
@@ -222,7 +223,7 @@ function Plot({ model, width, today, quotes }: PlotProps) {
         {activeStep && (
           <g className="chart-cursor" pointerEvents="none">
             <line x1={x(activeStep.from)} x2={x(activeStep.from)} y1={plotTop} y2={plotBottom} />
-            <circle cx={x(activeStep.from)} cy={y(activeStep.cash)} r={4.5} />
+            <circle cx={x(activeStep.from)} cy={y(activeStep.onHand)} r={4.5} />
           </g>
         )}
 
@@ -262,8 +263,8 @@ type TooltipProps = {
 
 function Tooltip({ step, left, flip, today, quotes }: TooltipProps) {
   const { milestone } = step;
-  const { derived, cash, isToday, date } = milestone;
-  const swing = vestSwing(milestone.vested);
+  const { derived, cash, shares, isToday, date } = milestone;
+  const swing = shareSwing(milestone.shares);
 
   return (
     <div className={flip ? 'chart-tip flip' : 'chart-tip'} style={{ left, top: MARGIN.top }} role="status">
@@ -274,21 +275,27 @@ function Tooltip({ step, left, flip, today, quotes }: TooltipProps) {
       <EventList arrivals={milestone.arrivals} departures={milestone.departures} quotes={quotes} />
       <dl className="chart-tip-figures">
         <div>
-          <dt><span className="key-line" aria-hidden="true" />On hand</dt>
-          <dd>{formatDollars(cash)}</dd>
+          <dt><span className="key-line" aria-hidden="true" />Cash and shares</dt>
+          <dd>{formatDollars(cash + shares)}</dd>
         </div>
+        {shares > 0 && (
+          <div>
+            <dt><span className="key-line thin" aria-hidden="true" />Cash alone</dt>
+            <dd>{formatDollars(cash)}</dd>
+          </div>
+        )}
         <div>
-          <dt>Reserved</dt>
+          <dt>Set aside</dt>
           <dd>{formatDollars(derived.allocated)}</dd>
         </div>
         <div className={derived.isOverAllocated ? 'over' : undefined}>
-          <dt>{derived.isOverAllocated ? 'Short' : 'Unallocated'}</dt>
+          <dt>{derived.isOverAllocated ? 'Short' : 'Free'}</dt>
           <dd>{formatDollars(derived.isOverAllocated ? Math.abs(derived.unallocated) : derived.unallocated)}</dd>
         </div>
       </dl>
       {swing > 0 && (
         <p className="chart-tip-note">
-          ±{formatDollars(swing)} if vesting shares move {formatPercentBps(VEST_SWING_BPS)}
+          ±{formatDollars(swing)} if share prices move {formatPercentBps(SHARE_SWING_BPS)}
         </p>
       )}
     </div>

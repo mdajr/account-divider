@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBucket, derive, moveBucket, percentOf } from './state';
+import { addShares, createBucket, createRsuInflow, derive, moveBucket, percentOf, sharesAfterTax } from './state';
 import { nextFreeSlot } from './palette';
 import type { Bucket } from './types';
 
@@ -9,6 +9,7 @@ const bucket = (name: string, amount: number, colorSlot = 0): Bucket => ({
   amount,
   note: '',
   date: null,
+  priority: 'must',
   colorSlot,
   colorOverride: null,
 });
@@ -90,21 +91,41 @@ describe('moveBucket', () => {
   const list = [bucket('a', 1, 0), bucket('b', 2, 1), bucket('c', 3, 2)];
 
   it('moves a row up and down', () => {
-    expect(moveBucket(list, 2, -1).map((b) => b.name)).toEqual(['a', 'c', 'b']);
-    expect(moveBucket(list, 0, 1).map((b) => b.name)).toEqual(['b', 'a', 'c']);
+    expect(moveBucket(list, 'c', -1).map((b) => b.name)).toEqual(['a', 'c', 'b']);
+    expect(moveBucket(list, 'a', 1).map((b) => b.name)).toEqual(['b', 'a', 'c']);
   });
 
   it('is a no-op at the ends', () => {
-    expect(moveBucket(list, 0, -1).map((b) => b.name)).toEqual(['a', 'b', 'c']);
-    expect(moveBucket(list, 2, 1).map((b) => b.name)).toEqual(['a', 'b', 'c']);
+    expect(moveBucket(list, 'a', -1).map((b) => b.name)).toEqual(['a', 'b', 'c']);
+    expect(moveBucket(list, 'c', 1).map((b) => b.name)).toEqual(['a', 'b', 'c']);
   });
 
   it('never repaints survivors — colors follow the bucket, not the row', () => {
-    const moved = moveBucket(list, 0, 1);
+    const moved = moveBucket(list, 'a', 1);
     expect(moved.map((b) => [b.name, b.colorSlot])).toEqual([
       ['b', 1],
       ['a', 0],
       ['c', 2],
     ]);
+  });
+
+  it('only trades places within the same priority group', () => {
+    const mixed = [list[0]!, { ...list[1]!, priority: 'want' as const }, list[2]!];
+    expect(moveBucket(mixed, 'a', 1).map((b) => b.name)).toEqual(['c', 'b', 'a']);
+    expect(moveBucket(mixed, 'b', 1).map((b) => b.name)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('vested shares', () => {
+  it('estimates what is left after sell-to-cover in whole shares', () => {
+    expect(sharesAfterTax(createRsuInflow('Q4', '2026-11-15', 'amzn', 41, 3765))).toBe(25);
+    expect(sharesAfterTax(createRsuInflow('Q4', '2026-11-15', 'amzn', 41, 0))).toBe(41);
+  });
+
+  it('adds to the existing position, or opens one', () => {
+    const opened = addShares([], 'AMZN', 25);
+    expect(opened).toMatchObject([{ ticker: 'AMZN', units: 25 }]);
+    expect(addShares(opened, 'AMZN', 10.1)).toMatchObject([{ id: opened[0]!.id, units: 35.1 }]);
+    expect(addShares(opened, 'AAPL', 1)).toHaveLength(2);
   });
 });

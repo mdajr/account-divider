@@ -1,6 +1,6 @@
 import type { Bucket, Quote } from '../types';
 import type { Milestone, Projection } from '../timeline';
-import { lowestPoint, lowestWithVestDrop, shortfallRun, VEST_SWING_BPS } from '../chart';
+import { lowestPoint, lowestWithShareDrop, shortfallRun, SHARE_SWING_BPS } from '../chart';
 import { describeDistance, formatDate, type IsoDate } from '../dates';
 import { formatDollars, formatPercentBps } from '../money';
 import { slotColor } from '../palette';
@@ -41,24 +41,30 @@ function Legend({ buckets, chartKeys }: { buckets: readonly Bucket[]; chartKeys:
       ))}
       <li>
         <span className="legend-swatch unallocated" aria-hidden="true" />
-        Unallocated
+        Free
       </li>
       {chartKeys && (
         <>
           <li>
             <span className="legend-line" aria-hidden="true" />
-            Cash on hand
+            Cash and shares
           </li>
+          {chartKeys.shares && (
+            <li>
+              <span className="legend-line thin" aria-hidden="true" />
+              Cash alone
+            </li>
+          )}
           {chartKeys.shortfall && (
             <li>
               <span className="legend-swatch short" aria-hidden="true" />
               Not covered
             </li>
           )}
-          {chartKeys.vests && (
+          {chartKeys.shares && (
             <li>
               <span className="legend-swatch swing" aria-hidden="true" />
-              Vests ±{formatPercentBps(VEST_SWING_BPS)}
+              Share price ±{formatPercentBps(SHARE_SWING_BPS)}
             </li>
           )}
         </>
@@ -67,7 +73,7 @@ function Legend({ buckets, chartKeys }: { buckets: readonly Bucket[]; chartKeys:
   );
 }
 
-type ChartKeys = { shortfall: boolean; vests: boolean };
+type ChartKeys = { shortfall: boolean; shares: boolean };
 
 /** The one sentence the chart is there to support: how low does it get, and when? */
 function Headline({ milestones }: { milestones: readonly Milestone[] }) {
@@ -80,15 +86,15 @@ function Headline({ milestones }: { milestones: readonly Milestone[] }) {
     const run = shortfallRun(milestones, low);
     const from = milestones[0]!.date === run.from ? 'today' : formatDate(run.from);
     const until = run.until ? `until ${formatDate(run.until)}` : 'for the rest of the plan';
-    text = `Short by up to ${formatDollars(Math.abs(unallocated))} (${when}). Reservations outrun cash from ${from} ${until}.`;
+    text = `Short by up to ${formatDollars(Math.abs(unallocated))} (${when}). You've set aside more than you have from ${from} ${until}.`;
   } else if (low.isToday) {
-    text = `Unallocated never drops below today's ${formatDollars(unallocated)}.`;
+    text = `You never have less free than today's ${formatDollars(unallocated)}.`;
   } else {
-    text = `Unallocated bottoms out at ${formatDollars(unallocated)} on ${when}.`;
+    text = `Free money bottoms out at ${formatDollars(unallocated)} on ${when}.`;
   }
 
-  const hasVests = milestones.some((m) => m.vested > 0);
-  const withDrop = hasVests ? lowestWithVestDrop(milestones) : unallocated;
+  const hasShares = milestones.some((m) => m.shares > 0);
+  const withDrop = hasShares ? lowestWithShareDrop(milestones) : unallocated;
 
   return (
     <p className={isOverAllocated ? 'timeline-headline over' : 'timeline-headline'}>
@@ -97,7 +103,7 @@ function Headline({ milestones }: { milestones: readonly Milestone[] }) {
       {withDrop !== unallocated && (
         <span className="timeline-headline-note">
           {' '}
-          If vesting shares are worth {formatPercentBps(VEST_SWING_BPS)} less, the low is{' '}
+          If your shares are worth {formatPercentBps(SHARE_SWING_BPS)} less, the low is{' '}
           <span className={withDrop < 0 ? 'over' : undefined}>{formatDollars(withDrop)}</span>.
         </span>
       )}
@@ -114,9 +120,10 @@ function Ledger({ milestones, today, quotes }: { milestones: readonly Milestone[
           <tr>
             <th>Date</th>
             <th>Money in / out</th>
-            <th className="right">On hand</th>
-            <th className="right">Reserved</th>
-            <th className="right">Unallocated</th>
+            <th className="right">Cash</th>
+            <th className="right">Shares</th>
+            <th className="right">Set aside</th>
+            <th className="right">Free</th>
           </tr>
         </thead>
         <tbody>
@@ -133,9 +140,10 @@ function Ledger({ milestones, today, quotes }: { milestones: readonly Milestone[
                   <span className="muted">Starting point</span>
                 )}
               </td>
-              <td className={m.cash < 0 ? 'numeric over' : 'numeric'} data-label="On hand">{formatDollars(m.cash)}</td>
-              <td className="numeric" data-label="Reserved">{formatDollars(m.derived.allocated)}</td>
-              <td className={m.derived.isOverAllocated ? 'numeric over' : 'numeric'} data-label="Unallocated">
+              <td className={m.cash < 0 ? 'numeric over' : 'numeric'} data-label="Cash">{formatDollars(m.cash)}</td>
+              <td className="numeric" data-label="Shares">{formatDollars(m.shares)}</td>
+              <td className="numeric" data-label="Set aside">{formatDollars(m.derived.allocated)}</td>
+              <td className={m.derived.isOverAllocated ? 'numeric over' : 'numeric'} data-label="Free">
                 {m.derived.isOverAllocated && <span aria-label="Short: ">⚠ </span>}
                 {formatDollars(m.derived.unallocated)}
               </td>
@@ -148,7 +156,7 @@ function Ledger({ milestones, today, quotes }: { milestones: readonly Milestone[
 }
 
 export function Timeline({ projection, today, quotes }: Props) {
-  const { milestones, unpricedTickers, backdatedCount } = projection;
+  const { milestones, unpricedTickers } = projection;
   const now = milestones[0]!;
   const ahead = milestones.length > 1;
 
@@ -158,7 +166,7 @@ export function Timeline({ projection, today, quotes }: Props) {
         buckets={now.pending}
         chartKeys={
           ahead
-            ? { shortfall: milestones.some((m) => m.derived.isOverAllocated), vests: milestones.some((m) => m.vested > 0) }
+            ? { shortfall: milestones.some((m) => m.derived.isOverAllocated), shares: milestones.some((m) => m.shares > 0) }
             : null
         }
       />
@@ -168,7 +176,8 @@ export function Timeline({ projection, today, quotes }: Props) {
           Today <span>{formatDate(now.date)}</span>
         </h3>
         <AllocationBar
-          balance={now.cash}
+          balance={now.onHand}
+          cash={now.cash}
           buckets={now.pending}
           derived={now.derived}
           emptyMessage="Enter a balance or add a bucket to see the split."
@@ -184,22 +193,15 @@ export function Timeline({ projection, today, quotes }: Props) {
         </div>
       ) : (
         <p className="timeline-hint">
-          Give a deposit or a bucket a date and the projection appears here: cash on hand over time,
-          with each reservation held until the day it's spent.
+          Give a deposit or a bucket a date and a chart appears here: what you have over time, with
+          each bucket held until the day it's spent.
         </p>
       )}
 
       {unpricedTickers.length > 0 && (
         <p className="timeline-note warn">
-          No price yet for {unpricedTickers.join(', ')} — those vests are counted as $0 until one
-          loads. Refresh prices, or type one in.
-        </p>
-      )}
-      {backdatedCount > 0 && (
-        <p className="timeline-note">
-          {backdatedCount} dated {backdatedCount === 1 ? 'entry is' : 'entries are'} on or before today, so
-          {backdatedCount === 1 ? ' it is' : ' they are'} counted as already settled and folded into
-          Today. Delete anything already reflected in your balance.
+          No price yet for {unpricedTickers.join(', ')} so those shares count as $0 for now.
+          Refresh prices, or type one in.
         </p>
       )}
     </div>
