@@ -10,6 +10,8 @@ type Props = {
   className?: string;
   /** Rendered in the field when empty — browsers ignore `placeholder` here. */
   title?: string;
+  /** Shown over an empty field in place of the browser's mm/dd/yyyy. */
+  emptyLabel?: string;
 };
 
 /**
@@ -18,12 +20,12 @@ type Props = {
  * gets spent. Typing a year passes through `0002`, `0020` and `0202`, all real
  * dates, so those stay in the field and only a plausible year is committed.
  */
-export function DateField({ id, label, value, onChange, showLabel = false, className, title }: Props) {
+export function DateField({ id, label, value, onChange, showLabel = false, className, title, emptyLabel }: Props) {
   const [draft, setDraft] = useState(value ?? '');
   useEffect(() => setDraft(value ?? ''), [value]);
 
   return (
-    <div className={className}>
+    <div className={`date-field ${className ?? ''}`} data-empty={draft === '' ? emptyLabel : undefined}>
       <label htmlFor={id} className={showLabel ? undefined : 'visually-hidden'}>
         {label}
       </label>

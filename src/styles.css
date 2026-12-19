@@ -3,18 +3,18 @@
    manual theme toggle later means touching this file alone. */
 :root {
   color-scheme: light;
-  --surface: #fdfefd;
-  --plane: #edf2f0;
-  --ink: #14231e;
-  --ink-secondary: #465650;
-  --ink-muted: #687872;
-  --hairline: #dbe3df;
-  --axis: #b9c6c0;
-  --bar: #123d32;
-  --bar-ink: #f2f8f5;
-  --bar-muted: #a9c8bc;
-  --bar-over: #ffb4a8;
-  --notice: #fff4d6;
+  --surface: #ffffff;
+  --plane: #f5f5f3;
+  --ink: #0b0b0b;
+  --ink-secondary: #52514e;
+  --ink-muted: #73716c;
+  --hairline: #ebeae5;
+  --axis: #c3c2b7;
+  --bar: rgba(245, 245, 243, 0.88);
+  --bar-ink: #0b0b0b;
+  --bar-muted: #52514e;
+  --bar-over: #d03b3b;
+  --notice: #fdf8ea;
   --notice-edge: #d9a520;
   --field-bg: #ffffff;
   --unallocated: #c3c2b7;
@@ -22,28 +22,31 @@
   /* Own step per mode, picked for text contrast against that mode's surface
      (6.59:1 here, 7.93:1 in dark) — not one hue flipped between them. */
   --good: #006b00;
-  --focus: #17634e;
+  --focus: #2a78d6;
   --shadow: 0 1px 2px rgba(11, 11, 11, 0.06), 0 4px 12px rgba(11, 11, 11, 0.04);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --surface: #18201d;
-    --plane: #0e1412;
-    --ink: #f1f6f4;
-    --ink-secondary: #bccac4;
-    --ink-muted: #8b9c95;
-    --hairline: #29342f;
-    --axis: #3d4b45;
-    --field-bg: #202a26;
-    --bar: #0c2f26;
-    --notice: #33290f;
+    --surface: #1a1a19;
+    --plane: #0d0d0d;
+    --ink: #ffffff;
+    --ink-secondary: #c3c2b7;
+    --ink-muted: #96948e;
+    --hairline: #2c2c2a;
+    --axis: #383835;
+    --field-bg: #242422;
+    --bar: rgba(13, 13, 13, 0.86);
+    --bar-over: #e66767;
+    --bar-muted: #c3c2b7;
+    --bar-ink: #ffffff;
+    --notice: #26221a;
     --notice-edge: #a67c14;
     --unallocated: #383835;
     --critical: #e66767;
     --good: #5cc46a;
-    --focus: #2f8f72;
+    --focus: #3987e5;
     --shadow: none;
   }
 }
@@ -920,6 +923,7 @@ input[type='color']::-webkit-color-swatch {
   z-index: 10;
   background: var(--bar);
   color: var(--bar-ink);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .bottom-line-inner {
@@ -1014,19 +1018,10 @@ input[type='color']::-webkit-color-swatch {
 
 .section {
   background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-bottom-width: 0;
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--hairline);
   /* Jumping to a field mustn't park it under the pinned bar. */
-  scroll-margin-top: 80px;
-}
-
-.section:first-of-type {
-  border-radius: 10px 10px 0 0;
-}
-
-.section:last-of-type {
-  border-bottom-width: 1px;
-  border-radius: 0 0 10px 10px;
+  scroll-margin-top: 104px;
 }
 
 .section summary {
@@ -1240,11 +1235,11 @@ select {
 }
 
 .source-cash {
-  background: var(--focus);
+  background: var(--ink-secondary);
 }
 
 .source-shares {
-  background: repeating-linear-gradient(-45deg, var(--focus) 0 2px, transparent 2px 5px);
+  background: repeating-linear-gradient(-45deg, var(--ink-secondary) 0 2px, transparent 2px 5px);
 }
 
 .chart-cash-alone {
@@ -1293,5 +1288,540 @@ select {
 
   .settle-date {
     margin-left: 0;
+  }
+}
+
+/* ---------- finish ---------- */
+
+.section + .section {
+  margin-top: 16px;
+}
+
+.section summary {
+  padding: 22px 28px;
+}
+
+.section-body {
+  padding: 2px 28px 30px;
+}
+
+.section h2 {
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.subsection-title {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.subsection + .subsection {
+  margin-top: 40px;
+}
+
+.subsection .subsection-title:not(:has(+ .subsection-note)) {
+  margin-bottom: 12px;
+}
+
+.have {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 56px;
+}
+
+.have .subsection + .subsection {
+  margin-top: 0;
+}
+
+.bottom-line {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.bottom-line-inner {
+  align-items: flex-end;
+  padding: 20px 28px 18px;
+}
+
+.page {
+  padding: 24px 20px 80px;
+}
+
+.verdict {
+  margin: 4px 0 28px 28px;
+  line-height: 1.6;
+}
+
+.figure {
+  font-size: 46px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.sums {
+  gap: 36px;
+}
+
+.sums dd {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+/* Values read as text, and become fields when you reach for them. */
+td input[type='text'],
+td .date-input,
+td select,
+.price input {
+  border-color: transparent;
+  background-color: transparent;
+  border-radius: 7px;
+  transition: background-color 120ms, border-color 120ms;
+}
+
+td input[type='text']:hover,
+td .date-input:hover,
+td select:hover,
+.price input:hover {
+  background-color: var(--plane);
+}
+
+td input[type='text']:focus,
+td .date-input:focus,
+td select:focus,
+.price input:focus,
+.add-row input[type='text'],
+.add-row .date-input,
+.add-row select {
+  background-color: var(--field-bg);
+  border-color: var(--axis);
+}
+
+td input[aria-invalid='true'] {
+  border-color: var(--critical);
+}
+
+.balance-field input {
+  padding: 2px 8px;
+  margin-left: -9px;
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+
+.balance-field input:hover {
+  background: var(--plane);
+}
+
+.balance-field input:focus {
+  background: var(--field-bg);
+  border-color: var(--axis);
+}
+
+td {
+  padding: 5px 6px;
+}
+
+th {
+  padding: 0 16px 8px;
+  font-weight: 500;
+}
+
+/* Read-only cells line up with the text inside the fields around them. */
+td.numeric,
+.col-status,
+.empty-row {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.ledger td {
+  padding: 12px 16px;
+}
+
+.empty-row {
+  text-align: left;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+tbody tr:last-child td {
+  border-bottom-color: transparent;
+}
+
+.group-row th {
+  padding: 24px 16px 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.group-row strong {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--ink-secondary);
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.add-row select {
+  padding-right: 10px;
+}
+
+input[type='color'] {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type='color']::-webkit-color-swatch {
+  border-radius: 50%;
+}
+
+button.icon,
+button.quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+button.icon:hover:not(:disabled),
+button.quiet:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--plane);
+}
+
+button.quiet {
+  color: var(--focus);
+  font-weight: 500;
+}
+
+button.add {
+  margin: 10px 0 0 4px;
+}
+
+/* Row controls wait for the row. Touch screens have no hover, so there they stay. */
+@media (hover: hover) {
+  tbody tr:not(.add-row) .row-actions {
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+
+  tbody tr:hover .row-actions,
+  tbody tr:focus-within .row-actions {
+    opacity: 1;
+  }
+}
+
+.date-field {
+  position: relative;
+}
+
+@supports selector(::-webkit-datetime-edit) {
+  .date-field[data-empty]:not(:focus-within)::after {
+    content: attr(data-empty);
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    color: var(--ink-muted);
+    pointer-events: none;
+  }
+
+  .date-field[data-empty]:not(:focus-within) ::-webkit-datetime-edit {
+    opacity: 0;
+  }
+
+  td .date-input:not(:hover, :focus)::-webkit-calendar-picker-indicator {
+    opacity: 0;
+  }
+}
+
+.settle-list {
+  margin-bottom: 28px;
+}
+
+.settle {
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--notice-edge) 35%, transparent);
+  border-radius: 12px;
+}
+
+.settle-title {
+  font-weight: 500;
+  font-size: 16px;
+}
+
+.settle-actions {
+  margin-top: 14px;
+}
+
+.badge {
+  font-weight: 500;
+  border-color: color-mix(in srgb, var(--notice-edge) 45%, transparent);
+}
+
+.prices {
+  margin-top: 24px;
+  padding: 14px 16px 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.price-ticker {
+  font-weight: 500;
+}
+
+.about-prices {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.section .about-prices summary {
+  display: inline;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--axis);
+  text-underline-offset: 3px;
+}
+
+.section .about-prices summary::before {
+  content: none;
+}
+
+.bar-track {
+  height: 34px;
+}
+
+.bar-segment:first-child {
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+}
+
+.bar-segment:last-of-type {
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+
+.source-rail {
+  height: 4px;
+}
+
+.timeline-block + .timeline-block {
+  margin-top: 44px;
+}
+
+.timeline-subhead {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.ledger-day,
+.event-amount {
+  font-weight: 500;
+}
+
+@media (max-width: 760px) {
+  .have {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .section summary {
+    padding: 18px;
+  }
+
+  .section-body {
+    padding: 0 18px 24px;
+  }
+
+  .bottom-line-inner {
+    padding: 14px 20px;
+    gap: 10px;
+  }
+
+  .figure {
+    font-size: 34px;
+  }
+
+  .sums {
+    gap: 8px;
+  }
+
+  .sums dd {
+    font-size: 14px;
+  }
+
+  .verdict {
+    margin-left: 0;
+  }
+
+  .ledger td {
+    padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* Text in a table starts on the same edge as the heading above it. */
+.section-body .table-wrap {
+  margin-inline: -16px;
+}
+
+.swatch-cell {
+  padding-left: 16px;
+}
+
+button.add {
+  margin-left: -12px;
+}
+
+.prices {
+  padding-inline: 0;
+}
+
+.date-input {
+  font-size: 14px;
+}
+
+.date-field[data-empty]:not(:focus-within)::after {
+  font-size: 14px;
+}
+
+.row-actions {
+  padding-right: 10px;
+}
+
+.col-priority select:not(:focus) {
+  color: var(--ink-secondary);
+}
+
+/* Column names over nothing are just noise. */
+table:has(.empty-row):not(:has(.add-row)) thead {
+  display: none;
+}
+
+/* On a phone a row is a small block: what and how much, then the rest under it.
+   Scrolling sideways would hide the status, which is the part worth seeing. */
+@media (max-width: 760px) {
+  .col-note {
+    min-width: 120px;
+  }
+
+  .stack thead {
+    display: none;
+  }
+
+  .stack,
+  .stack tbody,
+  .stack .group-row,
+  .stack .group-row th {
+    display: block;
+  }
+
+  .stack tr:not(.group-row) {
+    display: grid;
+    align-items: center;
+    padding: 10px 10px 10px 16px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .stack tr:last-child {
+    border-bottom: none;
+  }
+
+  .stack td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 2px 0;
+    border: none;
+  }
+
+  .stack td:empty {
+    display: none;
+  }
+
+  .stack .empty-row {
+    grid-column: 1 / -1;
+  }
+
+  .bucket-table tr:not(.group-row) {
+    grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .bucket-table .swatch-cell,
+  .bucket-table .add-row td:first-child {
+    display: block;
+    grid-column: 1;
+  }
+
+  .bucket-table .col-date,
+  .bucket-table .col-priority {
+    grid-column: 2;
+  }
+
+  .bucket-table .col-status {
+    padding-right: 11px;
+    text-align: right;
+  }
+
+  .bucket-table .add-row .col-priority {
+    grid-column: 3;
+  }
+
+  .bucket-table td:last-child {
+    grid-column: 2 / -1;
+  }
+
+  .vest-table tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 8px;
+  }
+
+  .vest-table .col-name {
+    grid-column: 1 / -1;
+    margin-left: -11px;
+  }
+
+  .vest-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .vest-table .col-date {
+    grid-column: 1 / 3;
+  }
+
+  .vest-table .col-date .date-input,
+  .vest-table .col-ticker input,
+  .vest-table .col-units input,
+  .vest-table .col-rate input {
+    margin-left: -9px;
+    text-align: left;
+  }
+
+  .vest-table td.numeric {
+    text-align: left;
   }
 }

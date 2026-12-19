@@ -4,6 +4,7 @@ import type { Holding, Quote } from '../types';
 import { formatDollars, formatUnits, parseErrorMessage, parsePriceCents, parseUnits } from '../money';
 import { normalizeTicker } from '../state';
 import { valueHolding } from '../timeline';
+import { AddButton } from './AddButton';
 import { ValueField } from './ValueField';
 
 const unitsDisplay = (units: number) => (units === 0 ? '' : formatUnits(units));
@@ -21,6 +22,7 @@ export function SharesTable({ holdings, quotes, onChange, onRemove, onAdd }: Pro
   const [ticker, setTicker] = useState('');
   const [units, setUnits] = useState('');
   const [account, setAccount] = useState('');
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -57,6 +59,13 @@ export function SharesTable({ holdings, quotes, onChange, onRemove, onAdd }: Pro
             </tr>
           </thead>
           <tbody>
+            {holdings.length === 0 && (
+              <tr>
+                <td className="empty-row" colSpan={5}>
+                  No shares yet.
+                </td>
+              </tr>
+            )}
             {holdings.map((holding) => {
               const value = valueHolding(holding, quotes);
               const name = holding.ticker || 'shares';
@@ -109,11 +118,13 @@ export function SharesTable({ holdings, quotes, onChange, onRemove, onAdd }: Pro
                 </tr>
               );
             })}
+            {adding && (
             <tr className="add-row">
               <td className="col-ticker">
                 <input
                   type="text"
                   aria-label="New ticker"
+                  autoFocus
                   value={ticker}
                   placeholder="AMZN"
                   onKeyDown={onEnter}
@@ -151,9 +162,13 @@ export function SharesTable({ holdings, quotes, onChange, onRemove, onAdd }: Pro
                 </div>
               </td>
             </tr>
+            )}
           </tbody>
         </table>
       </div>
+      <AddButton open={adding} onToggle={() => setAdding(!adding)}>
+        Add shares
+      </AddButton>
       {error && (
         <p className="field-error" role="alert">
           {error}
@@ -203,7 +218,7 @@ export function Prices({ tickers, quotes, refreshing, failed, live, onSetLive, o
             </div>
           );
         })}
-        <button type="button" onClick={onRefresh} disabled={refreshing || !live}>
+        <button type="button" className="quiet" onClick={onRefresh} disabled={refreshing || !live}>
           {refreshing ? 'Getting prices…' : 'Refresh prices'}
         </button>
       </div>
@@ -212,13 +227,16 @@ export function Prices({ tickers, quotes, refreshing, failed, live, onSetLive, o
           Couldn't get a price for {failed.join(', ')}. Check the ticker, or type the price in.
         </p>
       )}
-      <label className="check">
-        <input type="checkbox" checked={live} onChange={(e) => onSetLive(e.target.checked)} />
-        <span>
-          Get prices automatically. CNBC, or TradingView if that fails, sees which tickers you look up, never how many
-          shares you have. A price you type holds for a day.
-        </span>
-      </label>
+      <details className="about-prices">
+        <summary>About these prices</summary>
+        <label className="check">
+          <input type="checkbox" checked={live} onChange={(e) => onSetLive(e.target.checked)} />
+          <span>
+            Get prices automatically. CNBC, or TradingView if that fails, sees which tickers you look up, never how many
+            shares you have. A price you type holds for a day.
+          </span>
+        </label>
+      </details>
     </div>
   );
 }

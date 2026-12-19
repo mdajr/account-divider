@@ -266,10 +266,24 @@ export function App() {
           toCheck={pastVests.length}
           gist={formatDollars(now.onHand)}
         >
+          {pastVests.length > 0 && (
+            <ul className="settle-list">
+              {pastVests.map((vest) => (
+                <VestToCheck
+                  key={vest.id}
+                  vest={vest}
+                  onConfirm={(units) => settleVest(vest, units)}
+                  onDismiss={() => removeInflow(vest.id)}
+                  onReschedule={(date) => updateRsuInflow(vest.id, { date })}
+                />
+              ))}
+            </ul>
+          )}
+          <div className="have">
           <div className="subsection">
             <h3 className="subsection-title">Cash</h3>
             <p className="subsection-note">
-              Money you can spend without selling stock, such as a money market fund or savings account.
+              Spendable without selling stock.
             </p>
             <AmountInput
               id="account-balance"
@@ -283,21 +297,8 @@ export function App() {
           <div className="subsection">
             <h3 className="subsection-title">Shares you own</h3>
             <p className="subsection-note">
-              Yours now, once you sell. Counted at today's price, before any tax on gains.
+              At today's price, before any tax on gains.
             </p>
-            {pastVests.length > 0 && (
-              <ul className="settle-list">
-                {pastVests.map((vest) => (
-                  <VestToCheck
-                    key={vest.id}
-                    vest={vest}
-                    onConfirm={(units) => settleVest(vest, units)}
-                    onDismiss={() => removeInflow(vest.id)}
-                    onReschedule={(date) => updateRsuInflow(vest.id, { date })}
-                  />
-                ))}
-              </ul>
-            )}
             <SharesTable
               holdings={state.holdings}
               quotes={state.quotes}
@@ -315,6 +316,7 @@ export function App() {
               onSetPrice={setPrice}
               onRefresh={() => void runRefresh(tickers, true)}
             />
+          </div>
           </div>
         </Section>
 

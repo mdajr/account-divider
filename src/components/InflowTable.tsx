@@ -13,6 +13,7 @@ import {
 } from '../money';
 import { normalizeTicker } from '../state';
 import { valueInflow } from '../timeline';
+import { AddButton } from './AddButton';
 import { AmountInput } from './AmountInput';
 import { DateField } from './DateField';
 import { ValueField } from './ValueField';
@@ -41,6 +42,7 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
   const [name, setName] = useState('');
   const [date, setDate] = useState<IsoDate | null>(null);
   const [amount, setAmount] = useState('');
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -59,9 +61,6 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
   return (
     <section className="subsection">
       <h3 className="subsection-title">Cash deposits</h3>
-      <p className="subsection-note">
-        A known amount on a known day: a tax refund, a bonus, a deposit coming back.
-      </p>
 
       <div className="table-wrap">
         <table>
@@ -130,6 +129,7 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
               </tr>
             ))}
 
+            {adding && (
             <tr className="add-row">
               <td className="col-name">
                 <label className="visually-hidden" htmlFor="new-cash-name">
@@ -137,6 +137,7 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
                 </label>
                 <input
                   id="new-cash-name"
+                  autoFocus
                   type="text"
                   value={name}
                   placeholder="Tax refund"
@@ -185,6 +186,7 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
                 </div>
               </td>
             </tr>
+            )}
 
             {error && (
               <tr>
@@ -198,6 +200,9 @@ export function CashSection({ rows, onChange, onRemove, onAdd }: CashSectionProp
           </tbody>
         </table>
       </div>
+      <AddButton open={adding} onToggle={() => setAdding(!adding)}>
+        Add a deposit
+      </AddButton>
     </section>
   );
 }
@@ -218,6 +223,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
   const [ticker, setTicker] = useState('');
   const [units, setUnits] = useState('');
   const [rate, setRate] = useState('');
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -243,11 +249,11 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
     <section className="subsection">
       <h3 className="subsection-title">Unvested RSUs</h3>
       <p className="subsection-note">
-        Shares you don't have yet, valued at today's price after tax. On the vest date each one moves to your shares for you to confirm.
+        Valued at today's price, after tax.
       </p>
 
       <div className="table-wrap">
-        <table>
+        <table className="stack vest-table">
           <thead>
             <tr>
               <th>Vest</th>
@@ -286,7 +292,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                       onChange={(event) => onChange(row.id, { name: event.target.value })}
                     />
                   </td>
-                  <td className="col-date">
+                  <td className="col-date" data-label="Date">
                     <DateField
                       id={`rsu-date-${row.id}`}
                       label={`Date for ${row.name || 'vest'}`}
@@ -294,7 +300,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                       onChange={(next) => next && onChange(row.id, { date: next })}
                     />
                   </td>
-                  <td className="col-ticker">
+                  <td className="col-ticker" data-label="Ticker">
                     <label className="visually-hidden" htmlFor={`rsu-ticker-${row.id}`}>
                       Ticker for {row.name || 'vest'}
                     </label>
@@ -307,7 +313,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                       onChange={(event) => onChange(row.id, { ticker: normalizeTicker(event.target.value) })}
                     />
                   </td>
-                  <td className="col-units">
+                  <td className="col-units" data-label="Units">
                     <ValueField
                       id={`rsu-units-${row.id}`}
                       label={`Units for ${row.name || 'vest'}`}
@@ -318,7 +324,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                       onChange={(next) => onChange(row.id, { units: next })}
                     />
                   </td>
-                  <td className="col-rate">
+                  <td className="col-rate" data-label="Tax %">
                     <ValueField
                       id={`rsu-rate-${row.id}`}
                       label={`Tax rate for ${row.name || 'vest'}`}
@@ -329,7 +335,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                       onChange={(next) => onChange(row.id, { taxRateBps: next })}
                     />
                   </td>
-                  <td className="numeric">
+                  <td className="numeric" data-label="Est. net">
                     {net === null ? <span className="muted">no price</span> : formatDollars(net)}
                   </td>
                   <td>
@@ -349,6 +355,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
               );
             })}
 
+            {adding && (
             <tr className="add-row">
               <td className="col-name">
                 <label className="visually-hidden" htmlFor="new-rsu-name">
@@ -356,6 +363,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                 </label>
                 <input
                   id="new-rsu-name"
+                  autoFocus
                   type="text"
                   value={name}
                   placeholder="Q1 vest (optional)"
@@ -366,7 +374,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                   onKeyDown={onEnter(submit)}
                 />
               </td>
-              <td className="col-date">
+              <td className="col-date" data-label="Date">
                 <DateField
                   id="new-rsu-date"
                   label="New vest date"
@@ -377,7 +385,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                   }}
                 />
               </td>
-              <td className="col-ticker">
+              <td className="col-ticker" data-label="Ticker">
                 <label className="visually-hidden" htmlFor="new-rsu-ticker">
                   New vest ticker
                 </label>
@@ -394,7 +402,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                   onKeyDown={onEnter(submit)}
                 />
               </td>
-              <td className="col-units">
+              <td className="col-units" data-label="Units">
                 <label className="visually-hidden" htmlFor="new-rsu-units">
                   New vest units
                 </label>
@@ -413,7 +421,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                   onKeyDown={onEnter(submit)}
                 />
               </td>
-              <td className="col-rate">
+              <td className="col-rate" data-label="Tax %">
                 <label className="visually-hidden" htmlFor="new-rsu-rate">
                   New vest tax rate
                 </label>
@@ -441,6 +449,7 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
                 </div>
               </td>
             </tr>
+            )}
 
             {error && (
               <tr>
@@ -454,6 +463,9 @@ export function RsuSection({ rows, quotes, onChange, onRemove, onAdd }: RsuSecti
           </tbody>
         </table>
       </div>
+      <AddButton open={adding} onToggle={() => setAdding(!adding)}>
+        Add a vest
+      </AddButton>
     </section>
   );
 }

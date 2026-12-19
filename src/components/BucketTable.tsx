@@ -5,6 +5,7 @@ import type { Funding } from '../plan';
 import type { IsoDate } from '../dates';
 import { formatDollars, parseDollars, parseErrorMessage } from '../money';
 import { useColorMode } from '../hooks';
+import { AddButton } from './AddButton';
 import { BucketRow } from './BucketRow';
 import { DateField } from './DateField';
 
@@ -18,8 +19,8 @@ type Props = {
 };
 
 const GROUPS = [
-  { priority: 'must', title: 'Must pay', hint: 'Funded first.' },
-  { priority: 'want', title: 'Nice to have', hint: 'Funded from what’s left, top row first.' },
+  { priority: 'must', title: 'Must pay' },
+  { priority: 'want', title: 'Nice to have' },
 ] as const;
 
 export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAdd }: Props) {
@@ -28,6 +29,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState<IsoDate | null>(null);
   const [priority, setPriority] = useState<Priority>('must');
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = () => {
@@ -57,8 +59,9 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
   };
 
   return (
+    <>
     <div className="table-wrap">
-      <table>
+      <table className="stack bucket-table">
         <thead>
           <tr>
             <th>
@@ -79,7 +82,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
           {buckets.length === 0 && (
             <tr>
               <td className="empty-row" colSpan={8}>
-                Nothing set aside yet. Add your first bucket below.
+                Nothing set aside yet. Add a bucket for each thing this money is for.
               </td>
             </tr>
           )}
@@ -91,8 +94,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
               <Fragment key={group.priority}>
                 <tr className="group-row">
                   <th colSpan={8} scope="colgroup">
-                    {group.title} <strong>{formatDollars(rows.reduce((sum, b) => sum + b.amount, 0))}</strong>
-                    <span className="muted">{group.hint}</span>
+                    {group.title} <strong title={group.priority === 'want' ? 'Funded from what’s left, top row first' : 'Funded first'}>{formatDollars(rows.reduce((sum, b) => sum + b.amount, 0))}</strong>
                   </th>
                 </tr>
                 {rows.map((bucket, index) => (
@@ -112,6 +114,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
             );
           })}
 
+          {adding && (
           <tr className="add-row">
             <td />
             <td className="col-name">
@@ -122,7 +125,8 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
                 id="new-bucket-name"
                 type="text"
                 value={name}
-                placeholder="New bucket"
+                placeholder="Name"
+                autoFocus
                 onChange={(e) => {
                   setName(e.target.value);
                   setError(null);
@@ -178,6 +182,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
               </div>
             </td>
           </tr>
+          )}
 
           {error && (
             <tr>
@@ -191,5 +196,9 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
         </tbody>
       </table>
     </div>
+    <AddButton open={adding} onToggle={() => setAdding(!adding)}>
+      Add a bucket
+    </AddButton>
+    </>
   );
 }

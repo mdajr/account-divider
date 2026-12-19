@@ -69,6 +69,7 @@ export function BucketRow({ bucket, isFirst, isLast, funding, mode, onChange, on
           id={`date-${bucket.id}`}
           label={`Spend date for ${name}`}
           value={bucket.date}
+          emptyLabel="No date"
           title={
             bucket.date
               ? 'Money leaves on this day'
@@ -101,7 +102,7 @@ export function BucketRow({ bucket, isFirst, isLast, funding, mode, onChange, on
           id={`note-${bucket.id}`}
           type="text"
           value={bucket.note}
-          placeholder="Optional note"
+          placeholder="Add a note"
           onChange={(e) => onChange(bucket.id, { note: e.target.value })}
         />
       </td>
