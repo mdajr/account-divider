@@ -51,3 +51,34 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # Dependabot's minor and patch npm updates merge themselves once the build
+  # above is green. Majors, and updates to these workflows, wait for a person.
+  automerge:
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v3
+
+      - if: >-
+          steps.meta.outputs.package-ecosystem == 'npm_and_yarn' &&
+          contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.meta.outputs.update-type)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        # A merge made with this token doesn't trigger the push deploy, so start
+        # one. It tests the merged result again before publishing.
+        run: |
+          gh pr merge "$PR" --squash --match-head-commit "$HEAD"
+          gh workflow run deploy.yml --ref main

@@ -18,13 +18,14 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    # The app ships no runtime dependencies beyond React, so nearly everything
-    # here is build tooling. One grouped PR a week beats a dozen singles.
+    # A week's delay lets a broken or compromised release get pulled first.
+    # Security fixes skip it.
+    cooldown:
+      default-days: 7
+    # Minor and patch updates arrive as one PR, which merges itself once the
+    # tests pass (see deploy.yml). Majors come separately and wait for a person,
+    # so one risky upgrade never holds up the rest.
     groups:
-      react:
-        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
-      build-tooling:
-        patterns: ['vite', '@vitejs/*', 'vitest', 'typescript']
       minor-and-patch:
         patterns: ['*']
         update-types: [minor, patch]
