@@ -158,7 +158,7 @@ export function BucketTable({ buckets, funding, onChange, onMove, onRemove, onAd
                 id="new-bucket-date"
                 label="New bucket spend date"
                 value={date}
-                title="Optional. Leave empty to hold this money indefinitely"
+                title="Optional. Leave empty if you don’t know when yet"
                 onChange={setDate}
               />
             </td>

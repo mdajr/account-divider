@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addShares, createBucket, createRsuInflow, derive, moveBucket, percentOf, sharesAfterTax } from './state';
+import { addShares, createBucket, createRsuInflow, moveBucket, sharesAfterTax } from './state';
 import { nextFreeSlot } from './palette';
 import type { Bucket } from './types';
 
@@ -12,58 +12,6 @@ const bucket = (name: string, amount: number, colorSlot = 0): Bucket => ({
   priority: 'must',
   colorSlot,
   colorOverride: null,
-});
-
-describe('derive', () => {
-  it('computes the remainder under-allocated', () => {
-    const result = derive(20000, [bucket('Kitchen', 5000), bucket('Roof', 10000)]);
-    expect(result).toEqual({
-      allocated: 15000,
-      unallocated: 5000,
-      isOverAllocated: false,
-      denominator: 20000,
-    });
-  });
-
-  it('goes negative and flags over-allocation, widening the bar denominator', () => {
-    const result = derive(10000, [bucket('Kitchen', 8000), bucket('Roof', 5000)]);
-    expect(result.allocated).toBe(13000);
-    expect(result.unallocated).toBe(-3000);
-    expect(result.isOverAllocated).toBe(true);
-    // Bar still fills 100%, scaled to the larger of the two.
-    expect(result.denominator).toBe(13000);
-  });
-
-  it('treats an exactly-spent balance as not over-allocated', () => {
-    const result = derive(15000, [bucket('Kitchen', 15000)]);
-    expect(result.unallocated).toBe(0);
-    expect(result.isOverAllocated).toBe(false);
-  });
-
-  it('handles the empty case without dividing by zero', () => {
-    expect(derive(0, [])).toEqual({
-      allocated: 0,
-      unallocated: 0,
-      isOverAllocated: false,
-      denominator: 0,
-    });
-  });
-
-  it('stays exact across many buckets — no float drift', () => {
-    const buckets = Array.from({ length: 100 }, (_, i) => bucket(`b${i}`, 1));
-    expect(derive(100, buckets).unallocated).toBe(0);
-  });
-});
-
-describe('percentOf', () => {
-  it('returns a 0-100 share', () => {
-    expect(percentOf(5000, 20000)).toBe(25);
-  });
-
-  it('returns 0 rather than NaN when there is nothing to divide by', () => {
-    expect(percentOf(0, 0)).toBe(0);
-    expect(percentOf(100, 0)).toBe(0);
-  });
 });
 
 describe('color slot assignment', () => {

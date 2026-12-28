@@ -13,6 +13,7 @@ import {
   tickersIn,
 } from './state';
 import { formatDollars } from './money';
+import { lowestPoint } from './chart';
 import { fundBuckets, sellToCover } from './plan';
 import { projectTimeline } from './timeline';
 import { refreshQuotes } from './quotes';
@@ -33,7 +34,7 @@ export function App() {
   const [state, setState] = useState<AppState>(load);
   const [refreshing, setRefreshing] = useState(false);
   const [failedTickers, setFailedTickers] = useState<string[]>([]);
-  const [mustOnly, setMustOnly] = useState(false);
+  const [withWants, setWithWants] = useState(true);
 
   // Read once per mount. A session left open across midnight keeps yesterday's
   // baseline until reload, which is harmless — every figure is a projection.
@@ -56,12 +57,9 @@ export function App() {
     return sellToCover(projectTimeline({ ...state, buckets }, today).milestones);
   }, [funding, state, today]);
 
-  const shownProjection = useMemo(
-    () =>
-      mustOnly
-        ? projectTimeline({ ...state, buckets: state.buckets.filter((b) => b.priority === 'must') }, today)
-        : projection,
-    [mustOnly, projection, state, today],
+  const mustProjection = useMemo(
+    () => projectTimeline({ ...state, buckets: state.buckets.filter((b) => b.priority === 'must') }, today),
+    [state, today],
   );
 
   // Once a date passes, the entry leaves its list and asks to be settled.
@@ -77,6 +75,10 @@ export function App() {
   const expected = projection.milestones.slice(1).flatMap((m) => m.arrivals);
 
   /* ---------- balance & buckets ---------- */
+
+  const setFloor = useCallback((floor: number) => {
+    setState((current) => ({ ...current, floor }));
+  }, []);
 
   const setBalance = useCallback((balance: number) => {
     setState((current) => ({ ...current, balance }));
@@ -250,11 +252,13 @@ export function App() {
   return (
     <>
       <Summary
-        cash={now.cash}
-        shares={now.shares}
+        tightest={lowestPoint(mustProjection.milestones)}
+        have={now.onHand}
+        comingIn={sum(expected.map((e) => e.value ?? 0))}
         must={total('must')}
         want={total('want')}
-        derived={now.derived}
+        floor={state.floor}
+        end={projection.milestones[projection.milestones.length - 1]!}
       />
       <main className="page">
         <h1 className="visually-hidden">Account Divider</h1>
@@ -292,6 +296,17 @@ export function App() {
               value={state.balance}
               onChange={setBalance}
             />
+            <h3 className="subsection-title floor-title">Cash floor</h3>
+            <p className="subsection-note">
+              The least cash to keep on hand, like an emergency fund. Never spent.
+            </p>
+            <AmountInput
+              id="cash-floor"
+              className="balance-field"
+              label="Cash floor"
+              value={state.floor}
+              onChange={setFloor}
+            />
           </div>
 
           <div className="subsection">
@@ -324,7 +339,7 @@ export function App() {
           id="buckets"
           title="What it's for"
           toCheck={pastBuckets.length}
-          gist={`${formatDollars(now.derived.allocated)} set aside`}
+          gist={`${formatDollars(sum(openBuckets.map((b) => b.amount)))} planned`}
         >
           {pastBuckets.length > 0 && (
             <ul className="settle-list">
@@ -386,11 +401,11 @@ export function App() {
         <Section id="timeline" title="How it plays out">
           {total('want') > 0 && (
             <label className="check">
-              <input type="checkbox" checked={mustOnly} onChange={(e) => setMustOnly(e.target.checked)} />
-              <span>Show must-pays only</span>
+              <input type="checkbox" checked={withWants} onChange={(e) => setWithWants(e.target.checked)} />
+              <span>Include nice-to-haves</span>
             </label>
           )}
-          <Timeline projection={shownProjection} today={today} quotes={state.quotes} />
+          <Timeline projection={withWants ? projection : mustProjection} floor={state.floor} today={today} quotes={state.quotes} />
         </Section>
 
         <Section id="backup" title="Backup" defaultOpen={false}>

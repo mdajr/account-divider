@@ -3,8 +3,9 @@ import { BACKUP_KEY, load, parseState, save } from './storage';
 import { emptyState } from './types';
 
 const valid = {
-  version: 3 as const,
+  version: 4 as const,
   balance: 20000,
+  floor: 8000,
   holdings: [{ id: 'h', ticker: 'AMZN', units: 42.5, account: 'Brokerage' }],
   buckets: [
     {
@@ -55,21 +56,37 @@ describe('parseState', () => {
     const parsed = parseState({
       version: 1,
       balance: 100,
-      buckets: [{ id: 'a', name: 'Emergency fund', amount: 100, colorSlot: 0 }],
+      buckets: [{ id: 'a', name: 'Kitchen', amount: 100, colorSlot: 0 }],
     });
     expect(parsed).toEqual({
-      version: 3,
+      version: 4,
       balance: 100,
+      floor: 0,
       holdings: [],
-      // An existing bucket becomes an open-ended reserve, which is what the app
-      // did before dates existed.
       buckets: [
-        { id: 'a', name: 'Emergency fund', amount: 100, note: '', date: null, priority: 'must', colorSlot: 0, colorOverride: null },
+        { id: 'a', name: 'Kitchen', amount: 100, note: '', date: null, priority: 'must', colorSlot: 0, colorOverride: null },
       ],
       inflows: [],
       quotes: {},
       livePrices: true,
     });
+  });
+
+  it('turns an undated emergency fund into the cash floor, once', () => {
+    const buckets = [
+      { id: 'e', name: 'Emergency fund', amount: 50_000 },
+      { id: 't', name: 'Emergency tooth repair', amount: 900, date: '2027-02-01' },
+      { id: 'k', name: 'Kitchen', amount: 100 },
+    ];
+    const upgraded = parseState({ version: 3, balance: 0, buckets });
+    expect(upgraded?.floor).toBe(50_000);
+    expect(upgraded?.buckets.map((b) => b.id)).toEqual(['t', 'k']);
+    // Someone who adds one after upgrading meant it.
+    expect(parseState({ version: 4, balance: 0, floor: 10, buckets })).toMatchObject({ floor: 10, buckets: { length: 3 } });
+  });
+
+  it('rejects a bad floor', () => {
+    expect(parseState({ version: 4, balance: 0, floor: -5, buckets: [] })).toBeNull();
   });
 
   it('carries over an opt-out of price lookups made under the old name', () => {
@@ -207,7 +224,7 @@ describe('load / save', () => {
     });
     localStorage.setItem('account-divider:v1', v2);
     const upgraded = load();
-    expect(upgraded).toMatchObject({ version: 3, balance: 500, holdings: [], buckets: [{ priority: 'must' }] });
+    expect(upgraded).toMatchObject({ version: 4, balance: 500, holdings: [], buckets: [{ priority: 'must' }] });
     expect(upgraded.inflows).toHaveLength(1);
     expect(localStorage.getItem(BACKUP_KEY)).toBe(v2);
     // Current data isn't backed up over the pre-upgrade copy.

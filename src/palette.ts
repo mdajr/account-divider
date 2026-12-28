@@ -21,13 +21,6 @@ export const PALETTE: Record<ColorMode, readonly string[]> = {
 
 export const SLOT_COUNT = PALETTE.light.length;
 
-/** Neutral gray for the Unallocated remainder — deliberately not a categorical
- *  slot, so it reads as "nothing here yet" rather than as another bucket. */
-export const UNALLOCATED_COLOR: Record<ColorMode, string> = {
-  light: '#c3c2b7',
-  dark: '#383835',
-};
-
 export function slotColor(slot: number, mode: ColorMode): string {
   const ramp = PALETTE[mode];
   return ramp[((slot % SLOT_COUNT) + SLOT_COUNT) % SLOT_COUNT]!;
@@ -47,44 +40,3 @@ export function nextFreeSlot(used: readonly number[]): number {
   return used.length % SLOT_COUNT;
 }
 
-function srgbToLinear(channel: number): number {
-  const c = channel / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
-
-export function relativeLuminance(hex: string): number {
-  const normalized = hex.replace('#', '');
-  const full =
-    normalized.length === 3
-      ? normalized
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : normalized;
-  const r = srgbToLinear(parseInt(full.slice(0, 2), 16));
-  const g = srgbToLinear(parseInt(full.slice(2, 4), 16));
-  const b = srgbToLinear(parseInt(full.slice(4, 6), 16));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-const LIGHT_INK = '#ffffff';
-const DARK_INK = '#0b0b0b';
-
-function contrast(a: number, b: number): number {
-  const [hi, lo] = a > b ? [a, b] : [b, a];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/**
- * Ink for a label sitting INSIDE a colored fill — the one place text may not
- * wear a text token, because it must clear contrast against the fill itself.
- * Picks whichever of the two inks actually measures higher contrast rather than
- * guessing from a lightness threshold, which gets mid-tones (yellow, aqua)
- * wrong in exactly the cases that matter.
- */
-export function inkOn(fill: string): string {
-  const fillLuminance = relativeLuminance(fill);
-  const onLight = contrast(fillLuminance, relativeLuminance(LIGHT_INK));
-  const onDark = contrast(fillLuminance, relativeLuminance(DARK_INK));
-  return onDark > onLight ? DARK_INK : LIGHT_INK;
-}

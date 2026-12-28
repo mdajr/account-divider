@@ -5,10 +5,9 @@ import type { IsoDate } from './dates';
 /**
  * Answers "can I actually afford this, and when?" for every bucket.
  *
- * Stricter reading than the unallocated figure in one way and looser in another:
- * must-pays are funded first, then nice-to-haves in row order, but a dated
- * bucket only needs its money by its date — a refund landing in March can pay
- * for something in April.
+ * The cash floor comes off the top, then must-pays are funded, then
+ * nice-to-haves in row order. A dated bucket only needs its money by its date: a
+ * refund landing in March can pay for something in April.
  */
 
 export type Funding =
@@ -26,9 +25,12 @@ export function fundBuckets(
   // Anything dated today or earlier is already out of the Today figure.
   const open = buckets.filter((b) => b.date === null || b.date > today);
 
+  // Undated buckets are funded below, so only the floor is taken off here.
+  const floor = milestones[0]!.kept - open.reduce((sum, b) => sum + (b.date === null ? b.amount : 0), 0);
+
   // Everything that will have come in by each date, before paying for anything.
   const pool = milestones.map(
-    (m) => m.onHand + open.reduce((sum, b) => sum + (b.date !== null && b.date <= m.date ? b.amount : 0), 0),
+    (m) => m.onHand - floor + open.reduce((sum, b) => sum + (b.date !== null && b.date <= m.date ? b.amount : 0), 0),
   );
   const roomFrom = (index: number) => Math.min(...pool.slice(index));
   const takeFrom = (index: number, amount: number) => {
@@ -59,16 +61,13 @@ export type SellPoint = { date: IsoDate; isToday: boolean; amount: number };
 
 /**
  * When cash alone stops being enough: the first date it can't pay what's due
- * while keeping the open-ended reserves in cash, and the date that gap peaks.
+ * while keeping the floor and undated buckets in cash, and the date that gap peaks.
  * Null when shares never need selling, or when there are none to sell.
  */
 export function sellToCover(milestones: readonly Milestone[]): { first: SellPoint; peak: SellPoint } | null {
   const gaps = milestones
-    .map((m) => {
-      const held = m.pending.reduce((sum, b) => sum + (b.date === null ? b.amount : 0), 0);
-      // Can't sell more than there is; any gap beyond that shows up as short.
-      return { date: m.date, isToday: m.isToday, amount: Math.min(held - m.cash, m.shares) };
-    })
+    // Can't sell more than there is; any gap beyond that shows up as short.
+    .map((m) => ({ date: m.date, isToday: m.isToday, amount: Math.min(m.kept - m.cash, m.shares) }))
     .filter((gap) => gap.amount > 0);
   if (gaps.length === 0) return null;
   return { first: gaps[0]!, peak: gaps.reduce((a, b) => (b.amount > a.amount ? b : a)) };

@@ -28,8 +28,7 @@ function parseBucket(raw: unknown, index: number): Bucket | null {
     name: raw.name,
     amount: raw.amount,
     note: typeof raw.note === 'string' ? raw.note : '',
-    // v1 data has no date — an existing bucket is an open-ended reserve, which
-    // is exactly what the app did before dates existed.
+    // v1 data has no dates.
     date: isIsoDate(raw.date) ? raw.date : null,
     // Before priorities existed everything was equally reserved. `must` keeps it so.
     priority: raw.priority === 'want' ? 'want' : 'must',
@@ -121,11 +120,13 @@ function parseQuotes(raw: unknown): Record<string, Quote> {
  * dropping it quietly would change the totals without saying so. The same goes
  * for an inflow: a vest that vanished on import would understate future cash.
  *
- * v1 (no dates or inflows) and v2 (no holdings or priorities) upgrade in place.
+ * v1 (no dates or inflows), v2 (no holdings or priorities) and v3 (no cash
+ * floor) upgrade in place.
  */
 export function parseState(raw: unknown): AppState | null {
   if (!isRecord(raw)) return null;
   if (!isValidAmount(raw.balance)) return null;
+  if (raw.floor !== undefined && !isValidAmount(raw.floor)) return null;
   if (!Array.isArray(raw.buckets)) return null;
   if (raw.inflows !== undefined && !Array.isArray(raw.inflows)) return null;
   if (raw.holdings !== undefined && !Array.isArray(raw.holdings)) return null;
@@ -151,11 +152,17 @@ export function parseState(raw: unknown): AppState | null {
     inflows.push(inflow);
   }
 
+  // Before there was a floor, an emergency fund could only be entered as a
+  // must-pay with no date. Same amount held either way, so totals don't move.
+  const wasFloor = (b: Bucket) =>
+    raw.floor === undefined && b.date === null && b.priority === 'must' && /\bemergency\b/i.test(b.name);
+
   return {
-    version: 3,
+    version: 4,
     balance: raw.balance,
+    floor: raw.floor ?? buckets.filter(wasFloor).reduce((sum, b) => sum + b.amount, 0),
     holdings,
-    buckets,
+    buckets: buckets.filter((b) => !wasFloor(b)),
     inflows,
     quotes: parseQuotes(raw.quotes),
     // `useRelay` is v2's name for the same opt-out, and it still counts.

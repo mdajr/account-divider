@@ -10,9 +10,9 @@ export type Bucket = {
   amount: number;
   note: string;
   /**
-   * The day the money actually leaves the account, or null for an open-ended
-   * reserve (an emergency fund is never "spent", it is held forever). A dated
-   * bucket is reserved until its date and gone from every snapshot after it.
+   * The day the money actually leaves the account, or null when that isn't
+   * decided yet, in which case it stays set aside throughout. Money that is
+   * never meant to be spent is `AppState.floor`, not a bucket.
    */
   date: IsoDate | null;
   priority: Priority;
@@ -72,9 +72,11 @@ export type Holding = {
 };
 
 export type AppState = {
-  version: 3;
+  version: 4;
   /** Cash, excluding shares. Whole dollars, non-negative integer. */
   balance: number;
+  /** The least cash to keep on hand at all times, e.g. an emergency fund. */
+  floor: number;
   holdings: Holding[];
   buckets: Bucket[];
   inflows: Inflow[];
@@ -85,8 +87,9 @@ export type AppState = {
 };
 
 export const emptyState = (): AppState => ({
-  version: 3,
+  version: 4,
   balance: 0,
+  floor: 0,
   holdings: [],
   buckets: [],
   inflows: [],

@@ -16,8 +16,7 @@ type Props = {
 
 /**
  * A native date picker. Clearing it is meaningful, not an error: an empty date
- * means "held indefinitely", which is the right default for a reserve that never
- * gets spent. Typing a year passes through `0002`, `0020` and `0202`, all real
+ * means "not decided yet", so the money just stays set aside. Typing a year passes through `0002`, `0020` and `0202`, all real
  * dates, so those stay in the field and only a plausible year is committed.
  */
 export function DateField({ id, label, value, onChange, showLabel = false, className, title, emptyLabel }: Props) {

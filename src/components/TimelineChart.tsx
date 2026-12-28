@@ -2,47 +2,47 @@ import { useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import type { Quote } from '../types';
 import type { Projection } from '../timeline';
-import { buildChart, monthTicks, shareSwing, SHARE_SWING_BPS, type ChartModel } from '../chart';
-import { daysBetween, describeDistance, formatDate, type IsoDate } from '../dates';
-import { formatAxisDollars, formatDollars, formatPercentBps } from '../money';
-import { slotColor } from '../palette';
-import { useColorMode, useElementWidth } from '../hooks';
+import { buildChart, eventLabel, lowestPoint, monthTicks, placeLabels, type ChartModel } from '../chart';
+import { daysBetween, formatDate, type IsoDate } from '../dates';
+import { formatAxisDollars, formatDollars } from '../money';
+import { textWidth, useElementWidth } from '../hooks';
 import { EventList } from './EventList';
 
-const HEIGHT = 280;
-const MARGIN = { top: 14, right: 14, bottom: 52, left: 58 };
-/** The surface-colored gap between stacked fills — a gap, never a stroke. */
-const GAP = 2;
+const HEIGHT = 340;
+/** The top margin is where labels go when the line is already near the top. */
+const MARGIN = { top: 64, right: 14, bottom: 34, left: 58 };
 /** Room an x label needs before it reads as colliding with its neighbor. */
 const X_LABEL_ROOM = 52;
 
+const compact = (amount: number) => formatAxisDollars([amount])[0]!;
+const signed = (amount: number) => `${amount < 0 ? '−' : '+'}${compact(Math.abs(amount))}`;
+
 type Props = {
   projection: Projection;
-  today: IsoDate;
   quotes: Record<string, Quote>;
+  /** The date the snapshot below is showing. */
+  selected: number;
+  onSelect: (index: number) => void;
 };
 
-export function TimelineChart({ projection, today, quotes }: Props) {
+export function TimelineChart(props: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(wrapRef);
-  const model = useMemo(() => buildChart(projection), [projection]);
+  const model = useMemo(() => buildChart(props.projection), [props.projection]);
 
   return (
     <div className="chart" ref={wrapRef} style={{ height: HEIGHT }}>
-      {width > 0 && <Plot model={model} width={width} today={today} quotes={quotes} />}
+      {width > 0 && <Plot {...props} model={model} width={width} />}
     </div>
   );
 }
 
-type PlotProps = { model: ChartModel; width: number; today: IsoDate; quotes: Record<string, Quote> };
-
-function Plot({ model, width, today, quotes }: PlotProps) {
-  const mode = useColorMode();
+function Plot({ model, width, projection, quotes, selected, onSelect }: Props & { model: ChartModel; width: number }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const hatchId = `hatch-${useId().replace(/:/g, '')}`;
-  const [active, setActive] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
 
-  const { start, end, bands, steps, yMin, yMax, yTicks } = model;
+  const { start, end, steps, kept, yMin, yMax, yTicks } = model;
   const plotLeft = MARGIN.left;
   const plotRight = width - MARGIN.right;
   const plotTop = MARGIN.top;
@@ -62,39 +62,53 @@ function Plot({ model, width, today, quotes }: PlotProps) {
   );
 
   // Step-after: money is flat until the next event, then jumps straight to it.
-  const stepPath = (value: (s: ChartModel['steps'][number]) => number) =>
-    steps.map((s, i) => `${i === 0 ? `M${x(s.from)},` : 'V'}${y(value(s))}H${x(s.to)}`).join('');
-  const hasShares = steps.some((s) => s.onHand !== s.cash);
+  const stepPath = steps
+    .map((s, i) => `${i === 0 ? `M${x(s.from)},` : 'V'}${y(s.milestone.onHand)}H${x(s.to)}`)
+    .join('');
 
-  const pick = (clientX: number) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const px = clientX - rect.left;
-    let best = 0;
-    steps.forEach((s, i) => {
-      if (Math.abs(x(s.from) - px) < Math.abs(x(steps[best]!.from) - px)) best = i;
-    });
-    setActive(best);
+  const labels = placeLabels(
+    steps.slice(1).map((s) => {
+      const { name, net } = eventLabel(s.milestone);
+      return {
+        index: s.index,
+        x: x(s.from),
+        width: Math.max(textWidth(name), textWidth(signed(net))) + 8,
+        weight: Math.abs(net),
+      };
+    }),
+    (x0, x1) =>
+      Math.min(...steps.filter((s) => x(s.from) <= x1 && x(s.to) >= x0).map((s) => y(s.milestone.onHand))),
+    { left: plotLeft, right: plotRight, top: 0 },
+  );
+
+  // Three figures on the line itself: where it starts, bottoms out and ends.
+  const low = steps.find((s) => s.milestone === lowestPoint(projection.milestones))!;
+  const lastStep = steps[steps.length - 1]!;
+  const figures = [
+    { step: low, text: low.index === 0 ? compact(low.milestone.onHand) : `Low ${compact(low.milestone.onHand)}` },
+    ...[steps[0]!, lastStep].filter((s) => s !== low).map((step) => ({ step, text: compact(step.milestone.onHand) })),
+  ].filter(({ step, text }) => step === low || x(step.to) - x(step.from) > textWidth(text) + 12);
+
+  const nearest = (clientX: number) => {
+    const px = clientX - (svgRef.current?.getBoundingClientRect().left ?? 0);
+    return steps.reduce((best, s) => (Math.abs(x(s.from) - px) < Math.abs(x(best.from) - px) ? s : best)).index;
   };
-
-  const onPointer = (e: PointerEvent<SVGRectElement>) => pick(e.clientX);
 
   const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
     const last = steps.length - 1;
-    const current = active ?? 0;
     const next =
-      e.key === 'ArrowRight' ? Math.min(current + 1, last)
-      : e.key === 'ArrowLeft' ? Math.max(current - 1, 0)
+      e.key === 'ArrowRight' ? Math.min(selected + 1, last)
+      : e.key === 'ArrowLeft' ? Math.max(selected - 1, 0)
       : e.key === 'Home' ? 0
       : e.key === 'End' ? last
       : null;
-    if (e.key === 'Escape') setActive(null);
     if (next === null) return;
     e.preventDefault();
-    setActive(next);
+    onSelect(next);
   };
 
-  const activeStep = active === null ? null : steps[active] ?? null;
+  const hoveredStep = hovered === null ? null : (steps[hovered] ?? null);
+  const selectedX = x(steps[selected]!.from);
 
   return (
     <>
@@ -105,19 +119,15 @@ function Plot({ model, width, today, quotes }: PlotProps) {
         height={HEIGHT}
         tabIndex={0}
         role="group"
-        aria-label={`Cash projection from today to ${formatDate(steps[steps.length - 1]!.from)}. Arrow keys step through the dates; the table below lists every figure.`}
+        aria-label={`What you'd have from today to ${formatDate(lastStep.from)}. Arrow keys move the snapshot below from date to date.`}
         onKeyDown={onKeyDown}
-        onFocus={() => setActive((a) => a ?? 0)}
-        onBlur={() => setActive(null)}
       >
         <defs>
-          {/* Texture, not just a red tint: hue alone is lost on some of the bands it covers. */}
           <pattern id={hatchId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line className="chart-hatch" x1={0} y1={0} x2={0} y2={6} />
           </pattern>
         </defs>
 
-        {/* Grid: hairlines, recessive; zero gets the stronger axis tone. */}
         {yTicks.map((tick, i) => (
           <g key={tick}>
             <line
@@ -133,78 +143,80 @@ function Plot({ model, width, today, quotes }: PlotProps) {
           </g>
         ))}
 
-        {/* Reservations: one flat band per bucket, from today to its spend date. */}
-        {bands.map((band) => {
-          const top = y(band.top);
-          const bottom = y(band.base) - (band.base > 0 ? GAP : 0);
+        {/* Cash from zero up, then shares on top of it, up to the line. */}
+        {steps.map(({ index, from, to, milestone }) => {
+          const x0 = x(from);
+          const w = Math.max(x(to) - x0, 1);
+          const { cash, onHand } = milestone;
+          const cashTop = Math.min(Math.max(cash, 0), Math.max(onHand, 0));
           return (
-            <rect
-              key={band.bucket.id}
-              x={x(band.from)}
-              width={Math.max(x(band.to) - x(band.from), 1)}
-              y={top}
-              height={Math.max(bottom - top, 1)}
-              fill={band.bucket.colorOverride ?? slotColor(band.bucket.colorSlot, mode)}
-            />
-          );
-        })}
-
-        {/* Above the stack: free cash in the unallocated gray, or a red wash over
-            the reservations the cash can't cover. */}
-        {steps.map((s) => {
-          const x0 = x(s.from);
-          const w = Math.max(x(s.to) - x0, 1);
-          if (s.onHand > s.reserved) {
-            const top = y(s.onHand);
-            const bottom = y(s.reserved) - (s.reserved > 0 ? GAP : 0);
-            return bottom - top > 0 ? (
-              <rect key={`free-${s.index}`} className="chart-free" x={x0} width={w} y={top} height={bottom - top} />
-            ) : null;
-          }
-          if (s.onHand < s.reserved) {
-            // The reservations the cash can't reach are veiled and hatched.
-            const top = y(s.reserved);
-            const h = Math.max(y(s.onHand) - top, 1);
-            return (
-              <g key={`short-${s.index}`}>
-                <rect className="chart-short" x={x0} width={w} y={top} height={h} />
-                <rect x={x0} width={w} y={top} height={h} fill={`url(#${hatchId})`} />
-              </g>
-            );
-          }
-          return null;
-        })}
-
-        {/* Where the total would land if share prices moved. */}
-        {steps
-          .filter((s) => s.high > s.low)
-          .map((s) => (
-            <g key={`swing-${s.index}`}>
-              <rect className="chart-swing" x={x(s.from)} width={Math.max(x(s.to) - x(s.from), 1)} y={y(s.high)} height={y(s.low) - y(s.high)} />
-              <line className="chart-swing-edge" x1={x(s.from)} x2={x(s.to)} y1={y(s.high)} y2={y(s.high)} />
-              <line className="chart-swing-edge" x1={x(s.from)} x2={x(s.to)} y1={y(s.low)} y2={y(s.low)} />
-            </g>
-          ))}
-
-        {hasShares && <path className="chart-cash-alone" d={stepPath((s) => s.cash)} />}
-        <path className="chart-cash" d={stepPath((s) => s.onHand)} />
-
-        {/* Event markers under the plot: ▲ money in, ▼ money out. */}
-        {steps.slice(1).map((s) => {
-          const cx = x(s.from);
-          const cy = plotBottom + 13;
-          const hasIn = s.milestone.arrivals.length > 0;
-          const hasOut = s.milestone.departures.length > 0;
-          const offset = hasIn && hasOut ? 5 : 0;
-          return (
-            <g key={`mark-${s.index}`} className={active === s.index ? 'chart-mark active' : 'chart-mark'}>
-              {hasIn && <path d={`M${cx - offset - 4.5},${cy + 4} L${cx - offset + 4.5},${cy + 4} L${cx - offset},${cy - 4} Z`} />}
-              {hasOut && <path d={`M${cx + offset - 4.5},${cy - 4} L${cx + offset + 4.5},${cy - 4} L${cx + offset},${cy + 4} Z`} />}
+            <g key={index}>
+              <rect className="chart-cash" x={x0} width={w} y={y(cashTop)} height={y(0) - y(cashTop)} />
+              {onHand > cashTop && (
+                <rect className="chart-shares" x={x0} width={w} y={y(onHand)} height={y(cashTop) - y(onHand)} />
+              )}
+              {milestone.spare < 0 && (
+                <>
+                  <rect className="chart-short" x={x0} width={w} y={y(kept)} height={y(onHand) - y(kept)} />
+                  <rect fill={`url(#${hatchId})`} x={x0} width={w} y={y(kept)} height={y(onHand) - y(kept)} />
+                </>
+              )}
             </g>
           );
         })}
 
-        <text className="chart-tick strong" x={plotLeft} y={plotBottom + 38} textAnchor="start">
+        {kept > 0 && <line className="chart-floor" x1={plotLeft} x2={plotRight} y1={y(kept)} y2={y(kept)} />}
+
+        <line className="chart-selected" x1={selectedX} x2={selectedX} y1={plotTop} y2={plotBottom} />
+
+        <path className="chart-line" d={stepPath} />
+
+        {labels.map((box) => {
+          const { milestone, from } = steps[box.index]!;
+          const { name, net } = eventLabel(milestone);
+          const tx = box.flip ? box.x1 - 6 : box.x0 + 6;
+          const reach = y(Math.max(milestone.onHand, steps[box.index - 1]!.milestone.onHand));
+          return (
+            <g key={box.index}>
+              <line className="chart-leader" x1={x(from)} x2={x(from)} y1={box.y0 + 2} y2={reach} />
+              <text className="chart-event" x={tx} y={box.y0 + 11} textAnchor={box.flip ? 'end' : 'start'}>
+                {name}
+              </text>
+              <text className="chart-event amount" x={tx} y={box.y0 + 25} textAnchor={box.flip ? 'end' : 'start'}>
+                {signed(net)}
+              </text>
+            </g>
+          );
+        })}
+
+        {steps.map(({ index, from, milestone }) => (
+          <circle
+            key={index}
+            className={index === selected ? 'chart-dot selected' : 'chart-dot'}
+            cx={x(from)}
+            cy={y(milestone.onHand)}
+            r={index === selected || index === hovered ? 6 : 4}
+          />
+        ))}
+
+        {figures.map(({ step, text }) => {
+          const atEnd = step === lastStep;
+          const half = textWidth(text) / 2;
+          const mid = Math.min(Math.max((x(step.from) + x(step.to)) / 2, plotLeft + half + 4), plotRight - half);
+          return (
+            <text
+              key={step.index}
+              className="chart-figure"
+              x={step.index === 0 ? plotLeft + 10 : atEnd ? plotRight - 2 : mid}
+              y={y(step.milestone.onHand) + 19}
+              textAnchor={step.index === 0 ? 'start' : atEnd ? 'end' : 'middle'}
+            >
+              {text}
+            </text>
+          );
+        })}
+
+        <text className="chart-tick strong" x={plotLeft} y={plotBottom + 22} textAnchor="start">
           Today
         </text>
         {xTicks.map((tick) => {
@@ -213,91 +225,36 @@ function Plot({ model, width, today, quotes }: PlotProps) {
           return (
             <g key={tick.date}>
               <line className="chart-axis-tick" x1={tx} x2={tx} y1={plotBottom} y2={plotBottom + 4} />
-              <text className="chart-tick" x={tx} y={plotBottom + 38} textAnchor={nearEnd ? 'end' : 'middle'}>
+              <text className="chart-tick" x={tx} y={plotBottom + 22} textAnchor={nearEnd ? 'end' : 'middle'}>
                 {tick.label}
               </text>
             </g>
           );
         })}
 
-        {activeStep && (
-          <g className="chart-cursor" pointerEvents="none">
-            <line x1={x(activeStep.from)} x2={x(activeStep.from)} y1={plotTop} y2={plotBottom} />
-            <circle cx={x(activeStep.from)} cy={y(activeStep.onHand)} r={4.5} />
-          </g>
-        )}
-
-        {/* The hit target is the whole plot: the reader aims at a date, not a 2px line. */}
+        {/* The hit target is the whole plot: the reader aims at a date, not a 4px dot. */}
         <rect
           className="chart-hit"
           x={plotLeft - 8}
           width={plotRight - plotLeft + 16}
           y={0}
           height={HEIGHT}
-          onPointerMove={onPointer}
-          onPointerDown={onPointer}
-          onPointerLeave={() => setActive(null)}
+          onPointerMove={(e: PointerEvent) => e.pointerType === 'mouse' && setHovered(nearest(e.clientX))}
+          onPointerLeave={() => setHovered(null)}
+          onClick={(e) => onSelect(nearest(e.clientX))}
         />
       </svg>
 
-      {activeStep && (
-        <Tooltip
-          step={activeStep}
-          left={x(activeStep.from)}
-          flip={x(activeStep.from) > width * 0.55}
-          today={today}
-          quotes={quotes}
-        />
+      {hoveredStep && hovered !== selected && (
+        <div
+          className={x(hoveredStep.from) > width * 0.55 ? 'chart-tip flip' : 'chart-tip'}
+          style={{ left: x(hoveredStep.from), top: plotTop }}
+        >
+          <p className="chart-tip-date">{hoveredStep.milestone.isToday ? 'Today' : formatDate(hoveredStep.from)}</p>
+          <EventList arrivals={hoveredStep.milestone.arrivals} departures={hoveredStep.milestone.departures} quotes={quotes} />
+          <p className="chart-tip-total">Leaves you with {formatDollars(hoveredStep.milestone.onHand)}</p>
+        </div>
       )}
     </>
-  );
-}
-
-type TooltipProps = {
-  step: ChartModel['steps'][number];
-  left: number;
-  flip: boolean;
-  today: IsoDate;
-  quotes: Record<string, Quote>;
-};
-
-function Tooltip({ step, left, flip, today, quotes }: TooltipProps) {
-  const { milestone } = step;
-  const { derived, cash, shares, isToday, date } = milestone;
-  const swing = shareSwing(milestone.shares);
-
-  return (
-    <div className={flip ? 'chart-tip flip' : 'chart-tip'} style={{ left, top: MARGIN.top }} role="status">
-      <p className="chart-tip-date">
-        {isToday ? 'Today' : formatDate(date)}
-        <span>{isToday ? formatDate(date) : describeDistance(today, date)}</span>
-      </p>
-      <EventList arrivals={milestone.arrivals} departures={milestone.departures} quotes={quotes} />
-      <dl className="chart-tip-figures">
-        <div>
-          <dt><span className="key-line" aria-hidden="true" />Cash and shares</dt>
-          <dd>{formatDollars(cash + shares)}</dd>
-        </div>
-        {shares > 0 && (
-          <div>
-            <dt><span className="key-line thin" aria-hidden="true" />Cash alone</dt>
-            <dd>{formatDollars(cash)}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Set aside</dt>
-          <dd>{formatDollars(derived.allocated)}</dd>
-        </div>
-        <div className={derived.isOverAllocated ? 'over' : undefined}>
-          <dt>{derived.isOverAllocated ? 'Short' : 'Free'}</dt>
-          <dd>{formatDollars(derived.isOverAllocated ? Math.abs(derived.unallocated) : derived.unallocated)}</dd>
-        </div>
-      </dl>
-      {swing > 0 && (
-        <p className="chart-tip-note">
-          ±{formatDollars(swing)} if share prices move {formatPercentBps(SHARE_SWING_BPS)}
-        </p>
-      )}
-    </div>
   );
 }

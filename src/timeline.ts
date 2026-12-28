@@ -1,6 +1,6 @@
 import type { AppState, Bucket, Holding, Inflow, Quote } from './types';
 import type { IsoDate } from './dates';
-import { derive, tickersIn, type Derived } from './state';
+import { tickersIn } from './state';
 import { rsuNetDollars } from './money';
 
 /**
@@ -15,12 +15,12 @@ import { rsuNetDollars } from './money';
  *                                 − every dated bucket spent on or before D
  *   shares         = shares owned + every vest on or before D, at today's price
  *   on hand        = cash + shares
- *   still reserved = undated buckets + dated buckets whose date is after D
- *   free           = on hand − still reserved
+ *   kept           = the cash floor + undated buckets
+ *   spare          = on hand − kept
  *
- * So a bucket is reserved right up to its spend date and then disappears — the
- * money left with it. An undated bucket is an open-ended reserve and is held in
- * every snapshot, forever.
+ * A dated bucket shows up as a drop on its date, and only there: money that
+ * arrives before a bill is due can pay for it, so holding the bill against
+ * today's balance would report a shortfall that never happens.
  */
 
 /** An inflow with its dollar value resolved; null when an RSU has no price. */
@@ -43,8 +43,10 @@ export type Milestone = {
   shares: number;
   /** Buckets still held after this day, in the user's own row order. */
   pending: Bucket[];
-  /** `allocated` is what's still reserved; `unallocated` is what's free. */
-  derived: Derived;
+  /** Never spent on this plan: the cash floor plus buckets with no date. */
+  kept: number;
+  /** `onHand` above `kept`. Negative is a real shortfall on this date. */
+  spare: number;
 };
 
 export type Projection = {
@@ -104,6 +106,7 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
     const cash = state.balance + received - spent;
     const shares = held + vested;
     const onHand = cash + shares;
+    const kept = state.floor + state.buckets.reduce((sum, b) => sum + (b.date === null ? b.amount : 0), 0);
     const pending = state.buckets.filter((bucket) => bucket.date === null || bucket.date > date);
 
     return {
@@ -116,7 +119,8 @@ export function projectTimeline(state: AppState, today: IsoDate): Projection {
       cash,
       shares,
       pending,
-      derived: derive(onHand, pending),
+      kept,
+      spare: onHand - kept,
     } satisfies Milestone;
   });
 

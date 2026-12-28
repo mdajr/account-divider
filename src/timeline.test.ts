@@ -41,8 +41,9 @@ const quote = (priceCents: number): Quote => ({
 });
 
 const state = (over: Partial<AppState> = {}): AppState => ({
-  version: 3,
+  version: 4,
   balance: 0,
+  floor: 0,
   holdings: [],
   buckets: [],
   inflows: [],
@@ -83,7 +84,7 @@ describe('projectTimeline', () => {
     const { milestones } = projectTimeline(state({ balance: 20_000, buckets: [bucket('Fund', 5000)] }), TODAY);
     expect(milestones).toHaveLength(1);
     expect(milestones[0]).toMatchObject({ key: 'today', date: TODAY, isToday: true, onHand: 20_000 });
-    expect(milestones[0]?.derived.unallocated).toBe(15_000);
+    expect(milestones[0]?.spare).toBe(15_000);
   });
 
   it('adds a deposit to cash on its date and not before', () => {
@@ -104,15 +105,12 @@ describe('projectTimeline', () => {
     );
     const [today, jan18] = projection.milestones;
 
-    // Reserved but still on hand until the 18th.
-    expect(today).toMatchObject({ onHand: 100_000 });
-    expect(today?.derived.allocated).toBe(55_000);
-    expect(today?.derived.unallocated).toBe(45_000);
+    // Still on hand, and still pending, until the 18th.
+    expect(today).toMatchObject({ onHand: 100_000, spare: 100_000 });
+    expect(today?.pending).toHaveLength(1);
 
-    // On the 18th the money has left: nothing reserved, and what's left is free.
-    expect(jan18).toMatchObject({ onHand: 45_000 });
+    expect(jan18).toMatchObject({ onHand: 45_000, spare: 45_000 });
     expect(jan18?.pending).toHaveLength(0);
-    expect(jan18?.derived.unallocated).toBe(45_000);
     expect(jan18?.departures.map((b) => b.name)).toEqual(['Bathroom']);
   });
 
@@ -130,8 +128,7 @@ describe('projectTimeline', () => {
     }
     const last = projection.milestones.at(-1);
     expect(last?.onHand).toBe(30_000 + 50_000 - 55_000);
-    expect(last?.derived.allocated).toBe(20_000);
-    expect(last?.derived.unallocated).toBe(5000);
+    expect(last).toMatchObject({ kept: 20_000, spare: 5000 });
   });
 
   it('orders milestones by date regardless of entry order', () => {
@@ -190,19 +187,19 @@ describe('projectTimeline', () => {
     expect(projection.milestones[1]?.arrivals[0]?.value).toBeNull();
   });
 
-  it('flags a snapshot where reservations outrun the cash on hand', () => {
+  it('is short only on the date a bill takes it below the floor, not before', () => {
     const projection = projectTimeline(
       state({
         balance: 60_000,
-        buckets: [bucket('Emergency fund', 20_000), bucket('Bathroom', 55_000, '2027-01-18', 1)],
+        floor: 20_000,
+        buckets: [bucket('Bathroom', 55_000, '2027-01-18', 1)],
       }),
       TODAY,
     );
-    // Today: $60k on hand against $75k reserved.
-    expect(projection.milestones[0]?.derived.isOverAllocated).toBe(true);
-    // After the bathroom is paid for, cash goes negative outright.
-    expect(projection.milestones[1]?.onHand).toBe(5000);
-    expect(projection.milestones[1]?.derived.unallocated).toBe(-15_000);
+    expect(projection.milestones.map((m) => [m.onHand, m.kept, m.spare])).toEqual([
+      [60_000, 20_000, 40_000],
+      [5000, 20_000, -15_000],
+    ]);
   });
 
   it('runs a realistic plan end to end', () => {
@@ -223,10 +220,9 @@ describe('projectTimeline', () => {
       TODAY,
     );
 
-    expect(projection.milestones.map((m) => [m.date, m.onHand, m.derived.unallocated])).toEqual([
-      [TODAY, 40_000, -40_000],
-      ['2026-11-30', 44_800, -35_200],
-      // Bathroom paid: cash drops $55k, but so does what's reserved.
+    expect(projection.milestones.map((m) => [m.date, m.onHand, m.spare])).toEqual([
+      [TODAY, 40_000, 15_000],
+      ['2026-11-30', 44_800, 19_800],
       ['2027-01-18', -10_200, -35_200],
       ['2027-02-15', 12_779, -12_221],
       ['2027-04-15', 18_979, -6021],

@@ -2,36 +2,6 @@ import type { Bucket, CashInflow, Holding, Inflow, Priority, RsuInflow } from '.
 import type { IsoDate } from './dates';
 import { nextFreeSlot } from './palette';
 
-export type Derived = {
-  allocated: number;
-  unallocated: number;
-  isOverAllocated: boolean;
-  /** Denominator for the bar: the bar always fills 100% of its track. */
-  denominator: number;
-};
-
-/**
- * The split of a balance across buckets. Takes the two numbers rather than the
- * whole state so the timeline can run it on a *projected* balance and a subset
- * of buckets — the arithmetic is identical, only the inputs move.
- */
-export function derive(balance: number, buckets: readonly Bucket[]): Derived {
-  const allocated = buckets.reduce((sum, b) => sum + b.amount, 0);
-  const unallocated = balance - allocated;
-  return {
-    allocated,
-    unallocated,
-    isOverAllocated: unallocated < 0,
-    denominator: Math.max(balance, allocated),
-  };
-}
-
-/** Share of `denominator` as a 0-100 number. Guards the empty/zero case. */
-export function percentOf(amount: number, denominator: number): number {
-  if (denominator <= 0) return 0;
-  return (amount / denominator) * 100;
-}
-
 export function createBucket(
   existing: readonly Bucket[],
   name: string,

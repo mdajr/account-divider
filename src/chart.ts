@@ -1,49 +1,26 @@
-import type { Bucket } from './types';
 import type { Milestone, Projection } from './timeline';
 import { addDays, daysBetween, formatMonthShort, monthStarts, type IsoDate } from './dates';
 
 /**
- * The projection chart's model, in dollars and dates — no pixels. The component
- * only maps these onto a scale, so everything that can be wrong about the
- * picture is testable here.
+ * The projection chart's model, in dollars and dates, plus the label layout, so
+ * everything that can be wrong about the picture is testable here.
  *
- * The chart is the allocation bar stood on its end and laid along a date axis:
- * reserved buckets stack up from zero, the on-hand line runs above them,
- * and the gap between the two is unallocated.
+ * One line: what you'd have on each date. A payment is a drop on its date and
+ * nowhere else, and the only thing to compare the line with is what you keep.
  */
 
 /** How far share prices are assumed to swing either way, in basis points. */
 export const SHARE_SWING_BPS = 2000;
 
-/** One bucket's reservation: a flat band from today until the day it's spent. */
-export type Band = {
-  bucket: Bucket;
-  base: number;
-  top: number;
-  from: IsoDate;
-  /** The spend date, or the chart's end for an open-ended reserve. */
-  to: IsoDate;
-};
-
-/** The state between one milestone and the next. Cash is flat across it. */
-export type Step = {
-  milestone: Milestone;
-  index: number;
-  from: IsoDate;
-  to: IsoDate;
-  onHand: number;
-  cash: number;
-  reserved: number;
-  /** On hand if shares were worth `SHARE_SWING_BPS` less / more. */
-  low: number;
-  high: number;
-};
+/** The state between one milestone and the next. Money is flat across it. */
+export type Step = { milestone: Milestone; index: number; from: IsoDate; to: IsoDate };
 
 export type ChartModel = {
   start: IsoDate;
   end: IsoDate;
-  bands: Band[];
   steps: Step[];
+  /** The line to stay above. The same on every date. */
+  kept: number;
   yMin: number;
   yMax: number;
   yTicks: number[];
@@ -53,68 +30,84 @@ export function shareSwing(shares: number): number {
   return Math.round((shares * SHARE_SWING_BPS) / 10_000);
 }
 
-/**
- * Bottom-to-top stacking order: open-ended reserves first, then dated buckets
- * with the latest spend date lowest. The next thing to be spent is always on
- * top, so paying it out removes the top band and nothing beneath ever moves.
- */
-export function stackOrder(buckets: readonly Bucket[]): Bucket[] {
-  const undated = buckets.filter((b) => b.date === null);
-  const dated = buckets
-    .map((bucket, index) => ({ bucket, index }))
-    .filter(({ bucket }) => bucket.date !== null)
-    .sort((a, b) => (a.bucket.date! < b.bucket.date! ? 1 : a.bucket.date! > b.bucket.date! ? -1 : a.index - b.index))
-    .map(({ bucket }) => bucket);
-  return [...undated, ...dated];
-}
-
 /** Room after the last event so its step is visible rather than a sliver at the edge. */
 function endPadding(spanDays: number): number {
   return Math.max(14, Math.round(spanDays * 0.08));
 }
 
-export function buildChart(projection: Projection): ChartModel {
-  const { milestones } = projection;
-  const first = milestones[0]!;
-  const last = milestones[milestones.length - 1]!;
-  const start = first.date;
-  const end = addDays(last.date, endPadding(daysBetween(start, last.date)));
+export function buildChart({ milestones }: Projection): ChartModel {
+  const start = milestones[0]!.date;
+  const last = milestones[milestones.length - 1]!.date;
+  const end = addDays(last, endPadding(daysBetween(start, last)));
+  const kept = milestones[0]!.kept;
 
-  let base = 0;
-  const bands: Band[] = stackOrder(first.pending.filter((b) => b.amount > 0)).map((bucket) => {
-    const band = { bucket, base, top: base + bucket.amount, from: start, to: bucket.date ?? end };
-    base += bucket.amount;
-    return band;
-  });
+  const steps = milestones.map((milestone, index) => ({
+    milestone,
+    index,
+    from: milestone.date,
+    to: milestones[index + 1]?.date ?? end,
+  }));
 
-  const steps: Step[] = milestones.map((milestone, index) => {
-    const swing = shareSwing(milestone.shares);
-    return {
-      milestone,
-      index,
-      from: milestone.date,
-      to: milestones[index + 1]?.date ?? end,
-      onHand: milestone.onHand,
-      cash: milestone.cash,
-      reserved: milestone.derived.allocated,
-      low: milestone.onHand - swing,
-      high: milestone.onHand + swing,
-    };
-  });
+  const lowest = Math.min(0, ...milestones.map((m) => m.onHand));
+  const highest = Math.max(kept, ...milestones.map((m) => m.onHand));
+  const { min: yMin, max: yMax, ticks: yTicks } = niceScale(lowest, highest > lowest ? highest : lowest + 1000, 4);
 
-  const lowest = Math.min(0, ...steps.map((s) => Math.min(s.low, s.cash)));
-  const highest = Math.max(...steps.map((s) => Math.max(s.high, s.reserved)));
-  const { min: yMin, max: yMax, ticks: yTicks } = niceScale(lowest, highest > lowest ? highest : lowest + 1000);
+  return { start, end, steps, kept, yMin, yMax, yTicks };
+}
 
+/** What a date's label says: its biggest event by name, and the day's net. */
+export function eventLabel(milestone: Milestone): { name: string; net: number } {
+  const events = [
+    ...milestone.arrivals.map(({ inflow, value }) => ({ name: inflow.name.trim() || 'Deposit', amount: value ?? 0 })),
+    ...milestone.departures.map((b) => ({ name: b.name.trim() || 'Untitled', amount: -b.amount })),
+  ].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+  const first = events[0]?.name ?? '';
+  const short = first.length > 20 ? `${first.slice(0, 19).trimEnd()}…` : first;
   return {
-    start,
-    end,
-    bands,
-    steps,
-    yMin,
-    yMax,
-    yTicks,
+    name: events.length > 1 ? `${short} +${events.length - 1}` : short,
+    net: events.reduce((sum, e) => sum + e.amount, 0),
   };
+}
+
+export type LabelBox = { index: number; x0: number; x1: number; y0: number; y1: number; flip: boolean };
+
+/**
+ * Places event labels above the line without any two touching, biggest event
+ * first. One with no room is left out: it still has its dot, and the snapshot
+ * and the table below name it. Pixels in, pixels out; y grows downward.
+ */
+export function placeLabels(
+  wanted: readonly { index: number; x: number; width: number; weight: number }[],
+  /** The highest point of the line across a span. */
+  lineTop: (x0: number, x1: number) => number,
+  bounds: { left: number; right: number; top: number },
+  height = 28,
+): LabelBox[] {
+  const placed: (LabelBox & { x: number })[] = [];
+  for (const { index, x, width } of [...wanted].sort((a, b) => b.weight - a.weight)) {
+    const flip = x + width > bounds.right;
+    const x0 = flip ? x - width : x;
+    const x1 = x0 + width;
+    if (x0 < bounds.left) continue;
+    const rest = lineTop(x0, x1) - 8;
+    for (let lift = 0; lift < 4; lift += 1) {
+      const y1 = rest - lift * (height + 4);
+      const y0 = y1 - height;
+      if (y0 < bounds.top) break;
+      const clear = placed.every((p) => {
+        const boxes = x0 < p.x1 + 8 && p.x0 < x1 + 8 && y0 < p.y1 && p.y0 < y1;
+        // Each label hangs a leader down to its dot; neither may cross the other's text.
+        const myLeader = x > p.x0 - 4 && x < p.x1 + 4 && p.y0 > y0;
+        const theirLeader = p.x > x0 - 4 && p.x < x1 + 4 && y0 > p.y0;
+        return !boxes && !myLeader && !theirLeader;
+      });
+      if (clear) {
+        placed.push({ index, x, x0, x1, y0, y1, flip });
+        break;
+      }
+    }
+  }
+  return placed.map(({ x: _x, ...box }) => box);
 }
 
 /** Round-number ticks covering [min, max], about `target` intervals of them. */
@@ -162,9 +155,9 @@ export function monthTicks(
   });
 }
 
-/** The milestone where unallocated bottoms out — the earliest, on a tie. */
+/** The date with the least to spare: the earliest, on a tie. */
 export function lowestPoint(milestones: readonly Milestone[]): Milestone {
-  return milestones.reduce((low, m) => (m.derived.unallocated < low.derived.unallocated ? m : low));
+  return milestones.reduce((low, m) => (m.spare < low.spare ? m : low));
 }
 
 /**
@@ -176,13 +169,13 @@ export function shortfallRun(
   at: Milestone,
 ): { from: IsoDate; until: IsoDate | null } {
   let i = milestones.indexOf(at);
-  while (i > 0 && milestones[i - 1]!.derived.isOverAllocated) i -= 1;
+  while (i > 0 && milestones[i - 1]!.spare < 0) i -= 1;
   let j = milestones.indexOf(at);
-  while (j < milestones.length && milestones[j]!.derived.isOverAllocated) j += 1;
+  while (j < milestones.length && milestones[j]!.spare < 0) j += 1;
   return { from: milestones[i]!.date, until: milestones[j]?.date ?? null };
 }
 
-/** Unallocated at its lowest if shares were worth `SHARE_SWING_BPS` less. */
+/** The least to spare if shares were worth `SHARE_SWING_BPS` less. */
 export function lowestWithShareDrop(milestones: readonly Milestone[]): number {
-  return Math.min(...milestones.map((m) => m.derived.unallocated - shareSwing(m.shares)));
+  return Math.min(...milestones.map((m) => m.spare - shareSwing(m.shares)));
 }

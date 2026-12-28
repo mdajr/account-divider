@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildChart,
+  eventLabel,
   lowestPoint,
   lowestWithShareDrop,
   monthTicks,
   niceScale,
+  placeLabels,
   shortfallRun,
-  stackOrder,
 } from './chart';
 import { projectTimeline } from './timeline';
 import type { AppState, Bucket, Inflow, Quote } from './types';
@@ -40,8 +41,9 @@ const vest = (name: string, date: IsoDate, units: number): Inflow => ({
 const quote = (priceCents: number): Quote => ({ priceCents, asOf: '2026-09-17T12:00:00.000Z', source: 'manual' });
 
 const state = (over: Partial<AppState> = {}): AppState => ({
-  version: 3,
+  version: 4,
   balance: 0,
+  floor: 0,
   holdings: [],
   buckets: [],
   inflows: [],
@@ -50,49 +52,26 @@ const state = (over: Partial<AppState> = {}): AppState => ({
   ...over,
 });
 
-describe('stackOrder', () => {
-  it('puts open-ended reserves at the bottom and the next spend on top', () => {
-    const order = stackOrder([
-      bucket('Trip', 1, '2027-03-01'),
-      bucket('Emergency', 1),
-      bucket('Car', 1, '2027-09-01'),
-      bucket('Roof', 1, '2027-01-01'),
-      bucket('Buffer', 1),
-    ]).map((b) => b.name);
-    expect(order).toEqual(['Emergency', 'Buffer', 'Car', 'Trip', 'Roof']);
-  });
-
-  it('keeps row order between buckets spent on the same day', () => {
-    const order = stackOrder([bucket('A', 1, '2027-01-01'), bucket('B', 1, '2027-01-01')]).map((b) => b.name);
-    expect(order).toEqual(['A', 'B']);
-  });
-});
-
 describe('buildChart', () => {
   const s = state({
     balance: 20_000,
-    buckets: [bucket('Emergency', 10_000), bucket('Bathroom', 6_000, '2027-01-18'), bucket('Spent', 500, '2026-01-01')],
+    floor: 10_000,
+    buckets: [bucket('Bathroom', 6_000, '2027-01-18'), bucket('Someday', 500), bucket('Spent', 500, '2026-01-01')],
     inflows: [cash('Refund', '2026-11-01', 2_000)],
   });
   const model = buildChart(projectTimeline(s, TODAY));
 
-  it('runs each band from today to its spend date, stacked without overlap', () => {
-    expect(model.bands.map((b) => [b.bucket.name, b.base, b.top, b.from, b.to])).toEqual([
-      ['Emergency', 0, 10_000, TODAY, model.end],
-      ['Bathroom', 10_000, 16_000, TODAY, '2027-01-18'],
+  it('lays steps end to end, one per milestone, with room after the last', () => {
+    expect(model.steps.map((st) => [st.from, st.to, st.milestone.onHand])).toEqual([
+      [TODAY, '2026-11-01', 19_500],
+      ['2026-11-01', '2027-01-18', 21_500],
+      ['2027-01-18', model.end, 15_500],
     ]);
-  });
-
-  it('leaves room after the last event', () => {
     expect(model.end > '2027-01-18').toBe(true);
   });
 
-  it('lays steps end to end, one per milestone', () => {
-    expect(model.steps.map((st) => [st.from, st.to, st.onHand, st.reserved])).toEqual([
-      [TODAY, '2026-11-01', 19_500, 16_000],
-      ['2026-11-01', '2027-01-18', 21_500, 16_000],
-      ['2027-01-18', model.end, 15_500, 10_000],
-    ]);
+  it('keeps the floor plus anything with no date', () => {
+    expect(model.kept).toBe(10_500);
   });
 
   it('covers every value with round ticks, from zero', () => {
@@ -102,69 +81,87 @@ describe('buildChart', () => {
     expect(model.yTicks[model.yTicks.length - 1]).toBe(model.yMax);
   });
 
-  it('flags nothing it does not have', () => {
-  });
-
-  it('dips below zero when cash does', () => {
+  it('dips below zero when the money does', () => {
     const negative = buildChart(projectTimeline(state({ balance: 1_000, buckets: [bucket('Big', 3_000, '2027-01-01')] }), TODAY));
     expect(negative.yMin).toBeLessThan(0);
     expect(negative.yTicks).toContain(0);
   });
 });
 
-describe('vest range', () => {
-  const s = state({
-    balance: 10_000,
-    buckets: [bucket('House', 18_000, '2027-06-01')],
-    inflows: [vest('Q1', '2027-02-15', 100)],
-    quotes: { ACME: quote(10_000) }, // $100 × 100 = $10,000, nothing withheld
-  });
-  const projection = projectTimeline(s, TODAY);
-  const model = buildChart(projection);
-
-  it('widens the cash line by the swing on vested money only', () => {
-    const afterVest = model.steps[1]!;
-    expect(afterVest.onHand).toBe(20_000);
-    expect([afterVest.low, afterVest.high]).toEqual([18_000, 22_000]);
-    expect([model.steps[0]!.low, model.steps[0]!.high]).toEqual([10_000, 10_000]);
-  });
-
-  it('reports the low if the shares come in lower', () => {
-    // Today: 10,000 − 18,000 = −8,000. After the vest: 20,000 − 18,000 = 2,000, or 0 at −20%.
-    expect(lowestPoint(projection.milestones).derived.unallocated).toBe(-8_000);
-    expect(lowestWithShareDrop(projection.milestones.slice(1))).toBe(0);
+describe('eventLabel', () => {
+  it('names the biggest event of the day and nets the rest', () => {
+    const { milestones } = projectTimeline(
+      state({ buckets: [bucket('Car', 5_000, '2027-05-01')], inflows: [cash('Refund', '2027-05-01', 3_000)] }),
+      TODAY,
+    );
+    expect(eventLabel(milestones[1]!)).toEqual({ name: 'Car +1', net: -2_000 });
   });
 });
 
-describe('lowestPoint and shortfallRun', () => {
-  const s = state({
-    balance: 5_000,
-    buckets: [bucket('Trip', 4_000, '2027-05-01')],
-    inflows: [cash('Bill', '2026-10-01', 0)],
+describe('placeLabels', () => {
+  const bounds = { left: 0, right: 500, top: 0 };
+  const flat = () => 200;
+
+  it('lifts a label clear of a bigger neighbor', () => {
+    const [big, small] = placeLabels(
+      [{ index: 1, x: 100, width: 80, weight: 1 }, { index: 2, x: 140, width: 80, weight: 9 }],
+      flat, bounds,
+    );
+    expect(big).toMatchObject({ index: 2, y1: 192 });
+    expect(small!.index).toBe(1);
+    expect(small!.y1).toBeLessThanOrEqual(big!.y0);
   });
 
-  it('finds the run of short dates around the low and when it recovers', () => {
-    const shortish = state({
-      balance: 1_000,
-      buckets: [bucket('Car', 5_000, '2027-03-01')],
-      inflows: [cash('Bonus', '2026-12-01', 2_000), cash('Refund', '2027-02-01', 3_000)],
-    });
-    const { milestones } = projectTimeline(shortish, TODAY);
-    const low = lowestPoint(milestones);
-    expect(low.isToday).toBe(true);
-    expect(low.derived.unallocated).toBe(-4_000);
-    expect(shortfallRun(milestones, low)).toEqual({ from: TODAY, until: '2027-02-01' });
+  it('flips at the right edge and drops what has no room', () => {
+    expect(placeLabels([{ index: 1, x: 480, width: 80, weight: 1 }], flat, bounds)[0]).toMatchObject({ x1: 480, flip: true });
+    expect(placeLabels([{ index: 1, x: 100, width: 80, weight: 1 }], () => 20, bounds)).toEqual([]);
   });
+});
 
-  it('says when a shortfall never recovers', () => {
-    const never = state({ balance: 1_000, buckets: [bucket('Emergency', 5_000)], inflows: [cash('Gift', '2027-01-01', 100)] });
-    const { milestones } = projectTimeline(never, TODAY);
-    expect(shortfallRun(milestones, lowestPoint(milestones)).until).toBeNull();
+describe('lowestPoint', () => {
+  it("doesn't call today short for a bill that later money pays", () => {
+    const { milestones } = projectTimeline(
+      state({ balance: 1_000, buckets: [bucket('Car', 5_000, '2027-03-01')], inflows: [cash('Bonus', '2027-02-01', 4_500)] }),
+      TODAY,
+    );
+    expect(lowestPoint(milestones)).toMatchObject({ date: '2027-03-01', spare: 500 });
   });
 
   it('prefers the earliest low on a tie', () => {
-    const { milestones } = projectTimeline(s, TODAY);
+    const { milestones } = projectTimeline(state({ balance: 5_000, inflows: [cash('Nil', '2026-10-01', 0)] }), TODAY);
     expect(lowestPoint(milestones).isToday).toBe(true);
+  });
+
+  it('reports the low if the shares come in lower', () => {
+    const { milestones } = projectTimeline(
+      state({
+        balance: 10_000,
+        buckets: [bucket('House', 18_000, '2027-06-01')],
+        inflows: [vest('Q1', '2027-02-15', 100)],
+        quotes: { ACME: quote(10_000) }, // $100 × 100 = $10,000, nothing withheld
+      }),
+      TODAY,
+    );
+    expect(lowestPoint(milestones).spare).toBe(2_000);
+    expect(lowestWithShareDrop(milestones)).toBe(0);
+  });
+});
+
+describe('shortfallRun', () => {
+  const short = (inflows: Inflow[]) => {
+    const { milestones } = projectTimeline(
+      state({ balance: 5_000, floor: 4_000, buckets: [bucket('Car', 3_000, '2026-12-01')], inflows }),
+      TODAY,
+    );
+    return shortfallRun(milestones, lowestPoint(milestones));
+  };
+
+  it('runs from the first short date to the one it recovers on', () => {
+    expect(short([cash('A', '2027-01-01', 1_000), cash('B', '2027-02-01', 3_000)])).toEqual({ from: '2026-12-01', until: '2027-02-01' });
+  });
+
+  it('says when it never recovers', () => {
+    expect(short([cash('Gift', '2027-01-01', 100)]).until).toBeNull();
   });
 });
 

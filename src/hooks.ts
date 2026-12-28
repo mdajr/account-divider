@@ -40,3 +40,15 @@ export function useElementWidth(ref: RefObject<HTMLElement | null>): number {
 
   return width;
 }
+
+const LABEL_FONT = '500 12px "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+let measureContext: CanvasRenderingContext2D | null = null;
+
+/** Width of a 12px chart label, for deciding whether it fits before drawing it. */
+export function textWidth(text: string): number {
+  if (!measureContext) {
+    measureContext = document.createElement('canvas').getContext('2d');
+    if (measureContext) measureContext.font = LABEL_FONT;
+  }
+  return measureContext?.measureText(text).width ?? text.length * 7;
+}

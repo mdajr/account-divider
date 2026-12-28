@@ -73,7 +73,7 @@ export function BucketRow({ bucket, isFirst, isLast, funding, mode, onChange, on
           title={
             bucket.date
               ? 'Money leaves on this day'
-              : 'No date, so held indefinitely. Pick a day to spend it.'
+              : 'No date, so set aside until you pick one.'
           }
           onChange={(date: IsoDate | null) => onChange(bucket.id, { date })}
         />

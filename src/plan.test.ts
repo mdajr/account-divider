@@ -59,6 +59,15 @@ describe('fundBuckets', () => {
     expect(funding.chair).toEqual({ kind: 'covered' });
   });
 
+  it('never spends the cash floor', () => {
+    const { funding } = plan({
+      balance: 1000, floor: 700,
+      buckets: [bucket('trip', 400, '2027-02-01', 'want')],
+      inflows: [deposit('2027-03-01', 100)],
+    });
+    expect(funding).toEqual({ trip: { kind: 'wait', until: '2027-03-01' } });
+  });
+
   it('leaves out buckets already past their date', () => {
     expect(plan({ balance: 500, buckets: [bucket('old', 100, '2026-12-01')] }).funding).toEqual({});
   });
@@ -68,7 +77,7 @@ describe('sellToCover', () => {
   it('finds the date cash alone runs out, keeping reserves in cash', () => {
     const { funding, sell } = plan({
       balance: 5000, holdings: [amzn], quotes,
-      buckets: [bucket('fund', 2000), bucket('roof', 4000, '2027-02-01'), bucket('car', 3000, '2027-05-01')],
+      floor: 2000, buckets: [bucket('roof', 4000, '2027-02-01'), bucket('car', 3000, '2027-05-01')],
     });
     expect(funding.car).toEqual({ kind: 'covered' });
     expect(sell).toEqual({
